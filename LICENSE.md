@@ -202,7 +202,7 @@ This document lists the licenses of the projects used in convert2json.
 #### Used by
 
 - [num-conv](https://github.com/jhpratt/num-conv) 0.2.2
-- [pin-project-lite](https://github.com/taiki-e/pin-project-lite) 0.2.18
+- [pin-project-lite](https://github.com/taiki-e/pin-project-lite) 0.2.19
 - [time-core](https://github.com/time-rs/time) 0.1.9
 - [time-macros](https://github.com/time-rs/time) 0.2.32
 - [time](https://github.com/time-rs/time) 0.3.55
@@ -1849,7 +1849,7 @@ This document lists the licenses of the projects used in convert2json.
 
 #### Used by
 
-- [anstyle](https://github.com/rust-cli/anstyle.git) 1.0.14
+- [anstyle](https://github.com/rust-cli/anstyle.git) 1.0.15
 - [hex](https://github.com/KokaKiwi/rust-hex) 0.4.3
 
 ```
@@ -2894,7 +2894,7 @@ limitations under the License.
 
 #### Used by
 
-- [ahash](https://github.com/tkaitchuck/ahash) 0.8.14
+- [ahash](https://github.com/tkaitchuck/ahash) 0.8.16
 - [autocfg](https://github.com/cuviper/autocfg) 1.5.1
 - [base64](https://github.com/marshallpierce/rust-base64) 0.22.1
 - [base64](https://github.com/marshallpierce/rust-base64) 0.23.1
@@ -3840,7 +3840,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #### Used by
 
-- [plist](https://github.com/ebarnard/rust-plist/) 1.10.4
+- [plist](https://github.com/ebarnard/rust-plist/) 1.10.5
 
 ```
 Copyright (c) 2015 Edward Barnard
@@ -4159,7 +4159,7 @@ THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRES
 
 #### Used by
 
-- [convert2json](https://github.com/simonrupf/convert2json) 3.0.2
+- [convert2json](https://github.com/simonrupf/convert2json) 3.0.3
 - [zmij](https://github.com/dtolnay/zmij) 1.0.23
 
 ```

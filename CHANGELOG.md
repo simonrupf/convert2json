@@ -1,6 +1,11 @@
 Change Log of convert2json utilities
 ====================================
 
+Version 3.0.3 / 2026-12-05
+--------------------------
+- bump plist from 1.10.4 to 1.10.5
+- updated dependencies
+
 Version 3.0.2 / 2026-11-26
 --------------------------
 - bump plist from 1.10.3 to 1.10.4
