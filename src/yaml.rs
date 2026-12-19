@@ -36,7 +36,7 @@ pub fn document_iterator<F>(
                 Ok(Node(value)) => function(value),
                 Err(e) => {
                     eprintln!("Error parsing input: {e}");
-                    if matches!(e.without_snippet(), y::Error::Budget { .. }) {
+                    if e.budget_breach().is_some() {
                         eprintln!("Hint: the resource limits can be adjusted, see --help");
                     }
                     exit(Error::InputParsing as i32);
@@ -162,6 +162,20 @@ impl<'de> Visitor<'de> for UntaggedVisitor {
 
     fn visit_u64<E: DeError>(self, value: u64) -> Result<Self::Value, E> {
         Ok(j::Value::from(value))
+    }
+
+    // The f64 casts below lose precision for values beyond the 64-bit range,
+    // like earlier serde-saphyr versions and serde_json's own JSON parsing.
+    #[allow(clippy::cast_precision_loss)]
+    fn visit_i128<E: DeError>(self, value: i128) -> Result<Self::Value, E> {
+        // serde-saphyr 3.x reports integers beyond the 64-bit range through the
+        // 128-bit visitor methods, whose serde defaults fail.
+        self.visit_f64(value as f64)
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    fn visit_u128<E: DeError>(self, value: u128) -> Result<Self::Value, E> {
+        self.visit_f64(value as f64)
     }
 
     fn visit_f64<E: DeError>(self, value: f64) -> Result<Self::Value, E> {
@@ -427,6 +441,24 @@ derived:
     }
 
     #[test]
+    fn test_big_integers() {
+        // serde-saphyr 3.x reports integers beyond the 64-bit range through the
+        // 128-bit visitor methods; they stay f64 numbers like before.
+        assert_eq!(
+            convert("[18446744073709551616, -99999999999999999999]", &[]).unwrap(),
+            vec![json!([1.844_674_407_370_955_2e19, -1e20])]
+        );
+        assert_eq!(
+            convert("18446744073709551616: v", &[]).unwrap(),
+            vec![json!({"1.8446744073709552e+19": "v"})]
+        );
+        assert_eq!(
+            convert("!Big 340282366920938463463374607431768211455", &[]).unwrap(),
+            vec![json!({"Big": 3.402_823_669_209_385e38})]
+        );
+    }
+
+    #[test]
     fn test_limits() {
         let nested = "[[[1, 2, 3]]]";
         assert!(convert(nested, &[]).is_ok());
@@ -437,10 +469,7 @@ derived:
             ["--max-scalar-bytes", "2"],
         ] {
             let error = convert(nested, &arguments).unwrap_err();
-            assert!(
-                matches!(error.without_snippet(), y::Error::Budget { .. }),
-                "{arguments:?}: {error}"
-            );
+            assert!(error.budget_breach().is_some(), "{arguments:?}: {error}");
         }
         assert_eq!(
             convert(nested, &["--max-nodes", "5", "--no-limits"]).unwrap(),

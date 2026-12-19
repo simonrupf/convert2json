@@ -4,7 +4,7 @@ This document lists the licenses of the projects used in convert2json.
 
 ## Overview of licenses
 
-- [Apache License 2.0](#Apache-2.0) (78)
+- [Apache License 2.0](#Apache-2.0) (77)
 - [MIT License](#MIT) (23)
 - [BSD 3-Clause &quot;New&quot; or &quot;Revised&quot; License](#BSD-3-Clause) (1)
 - [Unicode License v3](#Unicode-3.0) (1)
@@ -2067,12 +2067,12 @@ This document lists the licenses of the projects used in convert2json.
 - [quote](https://github.com/dtolnay/quote) 1.0.47
 - [rustversion](https://github.com/dtolnay/rustversion) 1.0.23
 - [ryu](https://github.com/dtolnay/ryu) 1.0.23
-- [serde-saphyr](https://github.com/bourumir-wyngs/serde-saphyr) 2.2.0
-- [serde](https://github.com/serde-rs/serde) 1.0.229
+- [serde-saphyr](https://github.com/bourumir-wyngs/serde-saphyr) 3.1.0
+- [serde](https://github.com/serde-rs/serde) 1.0.230
 - [serde_bytes](https://github.com/serde-rs/bytes) 0.11.19
-- [serde_core](https://github.com/serde-rs/serde) 1.0.229
-- [serde_derive](https://github.com/serde-rs/serde) 1.0.229
-- [serde_json](https://github.com/serde-rs/json) 1.0.154
+- [serde_core](https://github.com/serde-rs/serde) 1.0.230
+- [serde_derive](https://github.com/serde-rs/serde) 1.0.230
+- [serde_json](https://github.com/serde-rs/json) 1.0.157
 - [syn](https://github.com/dtolnay/syn) 2.0.119
 - [syn](https://github.com/dtolnay/syn) 3.0.10
 - [thiserror-impl](https://github.com/dtolnay/thiserror) 2.0.21
@@ -2894,8 +2894,8 @@ limitations under the License.
 
 #### Used by
 
-- [ahash](https://github.com/tkaitchuck/ahash) 0.8.16
-- [autocfg](https://github.com/cuviper/autocfg) 1.5.1
+- [ahash](https://github.com/tkaitchuck/ahash) 0.8.17
+- [autocfg](https://github.com/cuviper/autocfg) 1.5.2
 - [base64](https://github.com/marshallpierce/rust-base64) 0.22.1
 - [base64](https://github.com/marshallpierce/rust-base64) 0.23.1
 - [bumpalo](https://github.com/fitzgen/bumpalo) 3.20.4
@@ -2903,12 +2903,12 @@ limitations under the License.
 - [encoding_rs_io](https://github.com/BurntSushi/encoding_rs_io) 0.1.8
 - [equivalent](https://github.com/indexmap-rs/equivalent) 1.0.3
 - [hashbrown](https://github.com/rust-lang/hashbrown) 0.17.2
-- [indexmap](https://github.com/indexmap-rs/indexmap) 2.14.2
+- [indexmap](https://github.com/indexmap-rs/indexmap) 2.15.0
 - [js-sys](https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys) 0.3.107
 - [num-traits](https://github.com/rust-num/num-traits) 0.2.19
 - [once_cell](https://github.com/matklad/once_cell) 1.21.4
 - [scopeguard](https://github.com/bluss/scopeguard) 1.2.0
-- [smallvec](https://github.com/smallvec/smallvec) 1.16.6
+- [smallvec](https://github.com/smallvec/smallvec) 1.16.7
 - [unicode-width](https://github.com/unicode-rs/unicode-width) 0.2.3
 - [uuid](https://github.com/uuid-rs/uuid) 1.29.3
 - [version_check](https://github.com/SergioBenitez/version_check) 0.9.5
@@ -3510,7 +3510,7 @@ APPENDIX: How to apply the Apache License to your work.
 #### Used by
 
 - [getrandom](https://github.com/rust-random/getrandom) 0.3.4
-- [getrandom](https://github.com/rust-random/getrandom) 0.4.3
+- [getrandom](https://github.com/rust-random/getrandom) 0.4.4
 
 ```
                               Apache License
@@ -3720,10 +3720,9 @@ limitations under the License.
 
 #### Used by
 
-- [arraydeque](https://github.com/andylokandy/arraydeque) 0.5.1
-- [granit-parser](https://github.com/bourumir-wyngs/granit-parser) 2.2.0
+- [granit-parser](https://github.com/bourumir-wyngs/granit-parser) 3.1.1
 - [r-efi](https://github.com/r-efi/r-efi) 5.3.0
-- [r-efi](https://github.com/r-efi/r-efi) 6.0.0
+- [r-efi](https://github.com/r-efi/r-efi) 7.2.0
 
 ```
 Apache License
@@ -4159,7 +4158,7 @@ THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRES
 
 #### Used by
 
-- [convert2json](https://github.com/simonrupf/convert2json) 3.0.3
+- [convert2json](https://github.com/simonrupf/convert2json) 3.1.0
 - [zmij](https://github.com/dtolnay/zmij) 1.0.23
 
 ```
@@ -4221,7 +4220,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 - [csv-core](https://github.com/BurntSushi/rust-csv) 0.1.13
 - [csv](https://github.com/BurntSushi/rust-csv) 1.4.0
-- [memchr](https://github.com/BurntSushi/memchr) 2.8.3
+- [memchr](https://github.com/BurntSushi/memchr) 2.8.4
 
 ```
 The MIT License (MIT)

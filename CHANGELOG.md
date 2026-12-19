@@ -1,6 +1,29 @@
 Change Log of convert2json utilities
 ====================================
 
+Version 3.1.0 / 2026-12-19
+--------------------------
+- keep integers beyond the 64-bit range as numbers: serde-saphyr 3.x reports
+  them via i128/u128 visitor methods that yaml2json now implements, so they
+  keep converting as before instead of failing
+- infer scalars with uppercase radix prefixes such as 0XFF as integers (255)
+  instead of keeping them as strings ("0XFF"), following the serde-saphyr 3.x
+  default
+- treat single-bang tags like !str, !float and !timestamp as application tags:
+  !str 123 converts to {"str":123} instead of {"str":"123"}, !float 1 to
+  {"float":1} instead of {"float":1.0}, and !timestamp values convert instead
+  of failing; the YAML core types keep their !!str, !!float spellings
+- reject invalid explicit null tags such as !!null foo instead of converting
+  them to null
+- keep documents whose root is an application-tagged null, like !null ~,
+  instead of skipping them as empty documents
+- improved YAML error diagnostics: alias errors mark the use and the anchor
+  definition, and include errors are traced back to their source
+- bump serde-saphyr from 2.2.0 to 3.1.0
+- bump serde from 1.0.229 to 1.0.230
+- bump serde_json from 1.0.154 to 1.0.157
+- updated dependencies
+
 Version 3.0.3 / 2026-12-05
 --------------------------
 - bump plist from 1.10.4 to 1.10.5
