@@ -104,7 +104,7 @@ rsv-core = { version = "0.0.4", optional = true }
 serde = { version = "1.0.229", features = ["serde_derive"] }
 serde_ini = { version = "0.2.0", optional = true }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
-serde-saphyr = { version = "2.2.0", default-features = false, features = ["deserialize"], optional = true }
+serde-saphyr = { version = "3.1.0", default-features = false, features = ["deserialize"], optional = true }
 toml = { version = "1.2.3", default-features = false, features = ["parse", "preserve_order", "serde", "std"], optional = true }
 
 [features]
