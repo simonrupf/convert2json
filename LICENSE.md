@@ -4158,7 +4158,7 @@ THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRES
 
 #### Used by
 
-- [convert2json](https://github.com/simonrupf/convert2json) 3.1.0
+- [convert2json](https://github.com/simonrupf/convert2json) 3.1.1
 - [zmij](https://github.com/dtolnay/zmij) 1.0.23
 
 ```

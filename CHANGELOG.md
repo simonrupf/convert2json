@@ -1,6 +1,10 @@
 Change Log of convert2json utilities
 ====================================
 
+Version 3.1.1 / 2026-12-24                                                  
+--------------------------
+- fix RPM destinations for RSV executables
+
 Version 3.1.0 / 2026-12-19
 --------------------------
 - keep integers beyond the 64-bit range as numbers: serde-saphyr 3.x reports
