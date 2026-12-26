@@ -1,7 +1,12 @@
 Change Log of convert2json utilities
 ====================================
 
-Version 3.1.1 / 2026-12-24                                                  
+Version 3.1.2 / 2026-12-26
+--------------------------
+- bump plist from 1.10.5 to 1.11.0
+- bump quick-xml from 0.42.0 to 0.43.0
+
+Version 3.1.1 / 2026-12-24
 --------------------------
 - fix RPM destinations for RSV executables
 
