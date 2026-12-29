@@ -756,4 +756,53 @@ mod tests {
         assert_eq!(parsed.files, [] as [OsString; 0]);
         assert!(!parsed.help_requested);
     }
+
+    #[test]
+    fn test_run_tests_without_filename() {
+        // The filename is optional: bare --run-tests reads from
+        // stdin in jq/jaq, so it must be forwarded without error.
+        let parsed = expect_ok(&["--run-tests"]);
+        assert_eq!(strings(parsed.arguments), vec!["--run-tests".to_owned()]);
+        assert_eq!(parsed.files, [] as [OsString; 0]);
+        assert!(!parsed.help_requested);
+    }
+
+    #[test]
+    fn test_run_tests_after_filter_without_filename() {
+        let parsed = expect_ok(&[".i", "--run-tests"]);
+        assert_eq!(
+            strings(parsed.arguments),
+            vec![".i".to_owned(), "--run-tests".to_owned()]
+        );
+        assert_eq!(parsed.files, [] as [OsString; 0]);
+    }
+
+    #[test]
+    fn test_run_tests_with_filename() {
+        let dir = TempDir::new("run-tests-file");
+        let file = dir.write("tests.jq", ".i\n");
+        let parsed = expect_ok(&["--run-tests", file.to_str().unwrap()]);
+        assert_eq!(
+            strings(parsed.arguments),
+            vec![
+                "--run-tests".to_owned(),
+                file.to_string_lossy().into_owned()
+            ]
+        );
+        assert_eq!(parsed.files, [] as [OsString; 0]);
+    }
+
+    #[test]
+    fn test_run_tests_with_filename_and_filter() {
+        let parsed = expect_ok(&["--run-tests", "tests.jq", ".i"]);
+        assert_eq!(
+            strings(parsed.arguments),
+            vec![
+                "--run-tests".to_owned(),
+                "tests.jq".to_owned(),
+                ".i".to_owned()
+            ]
+        );
+        assert_eq!(parsed.files, [] as [OsString; 0]);
+    }
 }
