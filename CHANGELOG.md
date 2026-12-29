@@ -11,6 +11,7 @@ Unreleased
 - propagate jaq/jq exit codes instead of exiting successfully when
   the child process fails
 - forward --args/--jsonargs positionals to jaq/jq
+- adding tests on argument parsing
 
 Version 3.1.2 / 2026-12-26
 --------------------------

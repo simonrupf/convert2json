@@ -1,3 +1,4 @@
 target
-tests
+tests/*
+!tests/*.rs
 .ash_history
