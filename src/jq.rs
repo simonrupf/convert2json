@@ -9,11 +9,10 @@
     feature = "xq",
     feature = "yq"
 ))]
-use super::{ArgError, Error, HELP_ARGS, exit, stdin_reader};
+use super::{ArgError, Error, HELP_ARGS, exit, open_reader, stdin_reader};
 use serde::Serialize;
 use std::ffi::{OsStr, OsString};
-use std::fs::File;
-use std::io::{BufRead, BufReader, ErrorKind::NotFound};
+use std::io::{BufRead, ErrorKind::NotFound};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
@@ -184,14 +183,13 @@ impl Jq {
             file_readers.push(Box::new(stdin_reader()));
         } else {
             for file_name in &self.files {
-                let file = match File::open(file_name) {
-                    Ok(file) => file,
-                    Err(e) => {
-                        eprintln!("Error opening file {}: {e}", Path::new(file_name).display());
-                        exit(Error::FileOpening as i32);
+                match open_reader(Path::new(file_name)) {
+                    Ok(reader) => file_readers.push(reader),
+                    Err(err) => {
+                        eprintln!("{}", err.message);
+                        exit(err.exit_code);
                     }
-                };
-                file_readers.push(Box::new(BufReader::new(file)));
+                }
             }
         }
         file_readers.into_iter()

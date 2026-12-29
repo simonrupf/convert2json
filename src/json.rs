@@ -9,12 +9,11 @@
     feature = "xml2json",
     feature = "yaml2json"
 ))]
-use super::{ArgError, Error, HELP_ARGS, exit, stdin_reader};
+use super::{ArgError, Error, HELP_ARGS, exit, open_reader, stdin_reader};
 use serde::Serialize;
 use std::env::args_os;
 use std::ffi::OsStr;
-use std::fs::File;
-use std::io::{BufRead, BufReader, stdout};
+use std::io::{BufRead, stdout};
 use std::path::Path;
 
 /// Parses the command line arguments into input readers, opening the
@@ -68,7 +67,7 @@ where
                 });
             }
         }
-        file_readers.push(open_reader(arg)?);
+        file_readers.push(open_reader(Path::new(arg))?);
     }
     if file_readers.is_empty() {
         file_readers.push(Box::new(stdin_reader()));
@@ -98,7 +97,13 @@ where
 
 /// Parses the command line arguments from the process environment.
 pub fn parse_args() -> impl Iterator<Item = Box<dyn BufRead>> {
-    readers_from(args_os())
+    match parse_args_from(args_os()) {
+        Ok(readers) => readers.into_iter(),
+        Err(err) => {
+            eprintln!("{}", err.message);
+            exit(err.exit_code);
+        }
+    }
 }
 
 fn usage_message(tool_path: Option<&OsStr>) -> String {
@@ -111,25 +116,6 @@ fn usage_message(tool_path: Option<&OsStr>) -> String {
     format!(
         "Usage: {tool} [-h|--help] [{format} files... | < <{format} input>]\n\nReads {format} from files or standard input and converts this to JSON, emitted on standard output. Any errors are reported to standard error and result in a non-zero exit code."
     )
-}
-
-fn open_reader(arg: &OsStr) -> Result<Box<dyn BufRead>, ArgError> {
-    let path = Path::new(arg);
-    let file = File::open(path).map_err(|e| ArgError {
-        exit_code: Error::FileOpening as i32,
-        message: format!("Error opening file {}: {e}", path.display()),
-    })?;
-    match file.metadata() {
-        Ok(metadata) if metadata.is_dir() => Err(ArgError {
-            exit_code: Error::FileOpening as i32,
-            message: format!("Error opening file {}: is a directory", path.display()),
-        }),
-        Ok(_) => Ok(Box::new(BufReader::new(file))),
-        Err(e) => Err(ArgError {
-            exit_code: Error::FileOpening as i32,
-            message: format!("Error opening file {}: {e}", path.display()),
-        }),
-    }
 }
 
 pub fn stdout_writer<T>(input: T)

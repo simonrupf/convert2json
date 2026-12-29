@@ -9,7 +9,9 @@ pub mod xml;
 pub mod yaml;
 
 extern crate serde_json;
-use std::io::{IsTerminal, StdinLock, stdin};
+use std::fs::File;
+use std::io::{BufRead, BufReader, IsTerminal, StdinLock, stdin};
+use std::path::Path;
 use std::process::exit;
 
 const HELP_ARGS: [&str; 4] = ["-h", "-?", "--help", "-help"];
@@ -40,6 +42,37 @@ pub struct ArgError {
     pub message: String,
 }
 
+/// Opens a regular file for reading, following symlinks. The file
+/// type is checked before opening, so directories, devices and
+/// FIFOs are rejected without blocking.
+///
+/// # Errors
+///
+/// Returns an [`ArgError`] with [`Error::FileOpening`] when the
+/// path is a directory, is not a regular file, or cannot be opened.
+pub fn open_reader(path: &Path) -> Result<Box<dyn BufRead>, ArgError> {
+    match path.metadata() {
+        Ok(metadata) if metadata.is_dir() => {
+            return Err(ArgError {
+                exit_code: Error::FileOpening as i32,
+                message: format!("Error opening file {}: is a directory", path.display()),
+            });
+        }
+        Ok(metadata) if !metadata.is_file() => {
+            return Err(ArgError {
+                exit_code: Error::FileOpening as i32,
+                message: format!("Error opening file {}: not a regular file", path.display()),
+            });
+        }
+        _ => {}
+    }
+    let file = File::open(path).map_err(|e| ArgError {
+        exit_code: Error::FileOpening as i32,
+        message: format!("Error opening file {}: {e}", path.display()),
+    })?;
+    Ok(Box::new(BufReader::new(file)))
+}
+
 pub fn stdin_reader() -> StdinLock<'static> {
     let stdin = stdin();
     if stdin.is_terminal() {
@@ -63,18 +96,16 @@ where
     }
 }
 
-// Tests for the planned shared `open_reader` helper:
+// Tests for the shared `open_reader` helper:
 //
-// ```rust,ignore
+// ```rust
 // pub fn open_reader(path: &Path) -> Result<Box<dyn BufRead>, ArgError>
 // ```
 //
 // It opens a regular file, checking the file type before opening
 // (so FIFOs and devices are rejected without blocking), and
 // reports directories and other non-regular files as file opening
-// errors. These tests do not compile against the current code
-// yet; they are written first and the implementation follows in
-// a separate commit.
+// errors.
 #[cfg(test)]
 mod tests {
     use super::*;
