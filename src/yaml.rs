@@ -13,7 +13,7 @@ use std::io::BufRead;
 /// Prints the usage information to standard error, if requested, and exits
 /// afterwards if `exit_on_help` is set.
 #[must_use]
-pub fn options(exit_on_help: bool) -> y::Options {
+pub fn options(exit_on_help: bool) -> (y::Options, Vec<OsString>) {
     match parse_options(Arguments::from_env(), exit_on_help) {
         Ok(options) => options,
         Err(e) => {
@@ -46,7 +46,10 @@ pub fn document_iterator<F>(
     }
 }
 
-fn parse_options(mut pargs: Arguments, exit_on_help: bool) -> Result<y::Options, picoError> {
+fn parse_options(
+    mut pargs: Arguments,
+    exit_on_help: bool,
+) -> Result<(y::Options, Vec<OsString>), picoError> {
     let defaults = y::Budget::default();
     let budget = y::budget! {
         // documents get streamed, the remaining limits apply per document
@@ -65,26 +68,34 @@ fn parse_options(mut pargs: Arguments, exit_on_help: bool) -> Result<y::Options,
             .unwrap_or(defaults.max_total_scalar_bytes),
     };
     let no_limits = pargs.contains("--no-limits");
+    // Check for help flags on a clone: contains() consumes the
+    // flags, and callers such as yq need them in the remaining
+    // arguments to forward to jq.
+    let help_flag = {
+        let mut check = pargs.clone();
+        check.contains(["-h", "--help"]) || check.contains("-?")
+    };
+    let remaining = pargs.finish();
     // pico-args doesn't support -help:
     // > short keys should be a single character or a repeated character
-    if pargs.contains(["-h", "--help"])
-        || pargs.contains("-?")
-        || pargs.finish().contains(&OsString::from("-help"))
-    {
+    if help_flag || remaining.contains(&OsString::from("-help")) {
         print_help(&defaults);
         if exit_on_help {
             exit(0);
         }
     }
-    Ok(y::options! {
-        budget: if no_limits { None } else { budget },
-        // only true & false are booleans, not yes, no, on, off, etc. (Norway problem)
-        strict_booleans: true,
-        // keep !!binary values base64 encoded, as they may not be valid UTF-8
-        ignore_binary_tag_for_string: true,
-        // JSON can't represent these, so .nan, .inf & -.inf are kept as strings
-        non_finite_float_policy: y::NonFiniteFloatPolicy::AsString,
-    })
+    Ok((
+        y::options! {
+            budget: if no_limits { None } else { budget },
+            // only true & false are booleans, not yes, no, on, off, etc. (Norway problem)
+            strict_booleans: true,
+            // keep !!binary values base64 encoded, as they may not be valid UTF-8
+            ignore_binary_tag_for_string: true,
+            // JSON can't represent these, so .nan, .inf & -.inf are kept as strings
+            non_finite_float_policy: y::NonFiniteFloatPolicy::AsString,
+        },
+        remaining,
+    ))
 }
 
 fn print_help(defaults: &y::Budget) {
@@ -241,6 +252,23 @@ mod tests {
             false,
         )
         .unwrap()
+        .0
+    }
+
+    fn parse(arguments: &[&str]) -> Result<(y::Options, Vec<OsString>), picoError> {
+        parse_options(
+            Arguments::from_vec(arguments.iter().map(OsString::from).collect()),
+            false,
+        )
+    }
+
+    fn remaining(arguments: &[&str]) -> Vec<String> {
+        parse(arguments)
+            .unwrap()
+            .1
+            .into_iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect()
     }
 
     fn convert(input: &str, arguments: &[&str]) -> Result<Vec<j::Value>, y::Error> {
@@ -477,5 +505,66 @@ derived:
         );
         let arguments = vec!["--max-depth".into(), "deep".into()];
         assert!(parse_options(Arguments::from_vec(arguments), false).is_err());
+    }
+
+    #[test]
+    fn test_space_option_remaining() {
+        assert_eq!(
+            remaining(&["--max-depth", "5", "file.yaml"]),
+            vec!["file.yaml".to_owned()]
+        );
+    }
+
+    #[test]
+    fn test_no_limits_remaining() {
+        assert_eq!(
+            remaining(&["--no-limits", "file.yaml"]),
+            vec!["file.yaml".to_owned()]
+        );
+    }
+
+    #[test]
+    fn test_multiple_options_and_files_order() {
+        assert_eq!(
+            remaining(&["--no-limits", "--max-nodes", "10", "a.yaml", "b.yaml"]),
+            vec!["a.yaml".to_owned(), "b.yaml".to_owned()]
+        );
+    }
+
+    // pico-args is built without the `eq-separator` feature, so the
+    // `--max-depth=value` form is not consumed and stays in the
+    // remaining arguments for `parse_args_from` to reject as an
+    // unknown argument, like for the other tools.
+    #[test]
+    fn test_long_equals_form_remains() {
+        assert_eq!(
+            remaining(&["--max-depth=5", "file.yaml"]),
+            vec!["--max-depth=5".to_owned(), "file.yaml".to_owned()]
+        );
+    }
+
+    #[test]
+    fn test_unknown_option_remains() {
+        assert_eq!(
+            remaining(&["--bogus", "file.yaml"]),
+            vec!["--bogus".to_owned(), "file.yaml".to_owned()]
+        );
+    }
+
+    #[test]
+    fn test_missing_value() {
+        assert!(parse(&["--max-depth"]).is_err());
+    }
+
+    #[test]
+    fn test_help_flags_do_not_error() {
+        for flag in ["-h", "-?", "--help", "-help"] {
+            assert!(parse(&[flag, "file.yaml"]).is_ok(), "flag {flag}");
+        }
+    }
+
+    #[test]
+    fn test_no_arguments_remaining() {
+        assert_eq!(remaining(&[]), Vec::<String>::new());
     }
 }

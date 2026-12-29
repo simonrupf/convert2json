@@ -1,6 +1,19 @@
 Change Log of convert2json utilities
 ====================================
 
+Unreleased
+----------
+- improve error reporting for invalid arguments: report missing files,
+  directories and unknown arguments with an error message and a
+  non-zero exit code instead of silently falling back to standard
+  input, support `--` to end argument parsing, and clarify that CSV
+  option values must be a single byte
+- reject truncated jaq/jq options (e.g. `--slurpfile` without its
+  arguments) instead of forwarding them
+- propagate jaq/jq exit codes instead of exiting successfully when
+  the child process fails
+- forward --args/--jsonargs positionals to jaq/jq
+
 Version 3.1.2 / 2026-12-26
 --------------------------
 - bump plist from 1.10.5 to 1.11.0
