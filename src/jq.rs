@@ -640,4 +640,108 @@ mod tests {
         let err = super::status_error("jaq", status.code()).unwrap_err();
         assert_eq!(err.exit_code, Error::JaqWaiting as i32);
     }
+
+    #[test]
+    fn test_args_positionals_are_not_files() {
+        let dir = TempDir::new("args-positionals");
+        let file = dir.write("one.toml", "i=1\n");
+        let parsed = expect_ok(&["--args", ".i", file.to_str().unwrap()]);
+        assert_eq!(
+            strings(parsed.arguments),
+            vec![
+                "--args".to_owned(),
+                ".i".to_owned(),
+                file.to_string_lossy().into_owned()
+            ]
+        );
+        assert_eq!(parsed.files, [] as [OsString; 0]);
+    }
+
+    #[test]
+    fn test_jsonargs_positionals_are_not_files() {
+        let dir = TempDir::new("jsonargs-positionals");
+        let file = dir.write("one.toml", "i=1\n");
+        let parsed = expect_ok(&["--jsonargs", ".i", file.to_str().unwrap()]);
+        assert_eq!(
+            strings(parsed.arguments),
+            vec![
+                "--jsonargs".to_owned(),
+                ".i".to_owned(),
+                file.to_string_lossy().into_owned()
+            ]
+        );
+        assert_eq!(parsed.files, [] as [OsString; 0]);
+    }
+
+    #[test]
+    fn test_file_before_args_is_still_a_file() {
+        let dir = TempDir::new("file-before-args");
+        let file = dir.write("one.toml", "i=1\n");
+        let parsed = expect_ok(&[".i", file.to_str().unwrap(), "--args", "x"]);
+        assert_eq!(
+            strings(parsed.arguments),
+            vec![".i".to_owned(), "--args".to_owned(), "x".to_owned()]
+        );
+        assert_eq!(
+            strings(parsed.files),
+            vec![file.to_string_lossy().into_owned()]
+        );
+    }
+
+    #[test]
+    fn test_args_consumes_help_like_positional() {
+        let parsed = expect_ok(&["--args", "--help"]);
+        assert!(!parsed.help_requested);
+        assert_eq!(
+            strings(parsed.arguments),
+            vec!["--args".to_owned(), "--help".to_owned()]
+        );
+        assert_eq!(parsed.files, [] as [OsString; 0]);
+    }
+
+    #[test]
+    fn test_args_as_option_value_does_not_start_args_mode() {
+        let dir = TempDir::new("args-as-option-value");
+        let file = dir.write("one.toml", "i=1\n");
+        let parsed = expect_ok(&["--arg", "x", "--args", file.to_str().unwrap()]);
+        assert_eq!(
+            strings(parsed.arguments),
+            vec!["--arg".to_owned(), "x".to_owned(), "--args".to_owned()]
+        );
+        assert_eq!(
+            strings(parsed.files),
+            vec![file.to_string_lossy().into_owned()]
+        );
+    }
+
+    #[test]
+    fn test_double_dash_before_args() {
+        let parsed = expect_ok(&["--", "--args"]);
+        assert_eq!(strings(parsed.arguments), [] as [String; 0]);
+        assert_eq!(strings(parsed.files), vec!["--args".to_owned()]);
+    }
+
+    #[test]
+    fn test_args_consumes_double_dash() {
+        let dir = TempDir::new("args-consumes-double-dash");
+        let file = dir.write("one.toml", "i=1\n");
+        let parsed = expect_ok(&["--args", "--", file.to_str().unwrap()]);
+        assert_eq!(
+            strings(parsed.arguments),
+            vec![
+                "--args".to_owned(),
+                "--".to_owned(),
+                file.to_string_lossy().into_owned()
+            ]
+        );
+        assert_eq!(parsed.files, [] as [OsString; 0]);
+    }
+
+    #[test]
+    fn test_args_without_positionals() {
+        let parsed = expect_ok(&["--args"]);
+        assert_eq!(strings(parsed.arguments), vec!["--args".to_owned()]);
+        assert_eq!(parsed.files, [] as [OsString; 0]);
+        assert!(!parsed.help_requested);
+    }
 }
