@@ -31,6 +31,15 @@ pub enum Error {
     JaqWaiting,
 }
 
+/// An argument parsing failure carrying the exit code to exit with and
+/// the message to print to standard error. Help is represented as an
+/// `ArgError` with exit code 0.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArgError {
+    pub exit_code: i32,
+    pub message: String,
+}
+
 pub fn stdin_reader() -> StdinLock<'static> {
     let stdin = stdin();
     if stdin.is_terminal() {

@@ -9,48 +9,105 @@
     feature = "xml2json",
     feature = "yaml2json"
 ))]
-use super::{Error, HELP_ARGS, exit, stdin_reader};
+use super::{ArgError, Error, HELP_ARGS, exit, stdin_reader};
 use serde::Serialize;
-use std::env::args;
+use std::env::args_os;
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{BufRead, BufReader, stdout};
 use std::path::Path;
 
-pub fn parse_args() -> impl Iterator<Item = Box<dyn BufRead>> {
+/// Parses the command line arguments into input readers, opening the
+/// given files in order, or falling back to standard input when no
+/// files are given. The first argument is the tool name and is skipped.
+///
+/// # Errors
+///
+/// Returns an [`ArgError`] with exit code 0 and the usage message when
+/// a help flag is given, with [`Error::ArgumentParsing`] for unknown
+/// options, and with [`Error::FileOpening`] when a file cannot be
+/// opened or is a directory.
+pub fn parse_args_from<I, S>(args: I) -> Result<Vec<Box<dyn BufRead>>, ArgError>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
     let mut file_readers: Vec<Box<dyn BufRead>> = vec![];
-    let mut arguments = args();
-    if arguments.len() > 1 {
-        let tool_path = arguments.next().unwrap_or_default();
-        for arg in arguments {
-            if HELP_ARGS.contains(&arg.as_str()) {
-                let suffix = "2json";
-                let tool = Path::new(&tool_path)
-                    .file_name()
-                    .unwrap_or_else(|| OsStr::new(suffix))
-                    .to_string_lossy();
-                let format = tool[..tool.len() - suffix.len()].to_uppercase();
-                eprintln!(
-                    "Usage: {tool} [-h|--help] [{format} files... | < <{format} input>]\n\nReads {format} from files or standard input and converts this to JSON, emitted on standard output. Any errors are reported to standard error and result in a non-zero exit code."
-                );
-                exit(0);
+    let mut arguments = args.into_iter();
+    let tool_path = arguments.next();
+    let mut args_done = false;
+    for arg in arguments {
+        let arg = arg.as_ref();
+        let text = if args_done { None } else { arg.to_str() };
+        if let Some(text) = text {
+            if HELP_ARGS.contains(&text) {
+                return Err(ArgError {
+                    exit_code: 0,
+                    message: usage_message(tool_path.as_ref().map(AsRef::as_ref)),
+                });
             }
-            if Path::new(&arg).is_file() {
-                let file = match File::open(&arg) {
-                    Ok(file) => file,
-                    Err(e) => {
-                        eprintln!("Error opening file {arg}: {e}");
-                        exit(Error::FileOpening as i32);
-                    }
-                };
-                file_readers.push(Box::new(BufReader::new(file)));
+            if text == "--" {
+                args_done = true;
+                continue;
+            }
+            if text.len() > 1 && text.starts_with('-') {
+                return Err(ArgError {
+                    exit_code: Error::ArgumentParsing as i32,
+                    message: format!("Error: unknown argument {text}"),
+                });
             }
         }
+        file_readers.push(open_reader(arg)?);
     }
     if file_readers.is_empty() {
         file_readers.push(Box::new(stdin_reader()));
     }
-    file_readers.into_iter()
+    Ok(file_readers)
+}
+
+/// Parses the command line arguments from the process environment.
+/// Thin, untestable wrapper around [`parse_args_from`]: any error is
+/// printed to standard error and the process exits with the error's
+/// exit code.
+pub fn parse_args() -> impl Iterator<Item = Box<dyn BufRead>> {
+    match parse_args_from(args_os()) {
+        Ok(readers) => readers.into_iter(),
+        Err(err) => {
+            eprintln!("{}", err.message);
+            exit(err.exit_code);
+        }
+    }
+}
+
+fn usage_message(tool_path: Option<&OsStr>) -> String {
+    let tool = tool_path
+        .and_then(|path| Path::new(path).file_name())
+        .unwrap_or_else(|| OsStr::new("2json"))
+        .to_string_lossy();
+    let stem = tool.strip_suffix("2json").unwrap_or(&tool);
+    let format = (if stem.is_empty() { tool.as_ref() } else { stem }).to_uppercase();
+    format!(
+        "Usage: {tool} [-h|--help] [{format} files... | < <{format} input>]\n\nReads {format} from files or standard input and converts this to JSON, emitted on standard output. Any errors are reported to standard error and result in a non-zero exit code."
+    )
+}
+
+fn open_reader(arg: &OsStr) -> Result<Box<dyn BufRead>, ArgError> {
+    let path = Path::new(arg);
+    let file = File::open(path).map_err(|e| ArgError {
+        exit_code: Error::FileOpening as i32,
+        message: format!("Error opening file {}: {e}", path.display()),
+    })?;
+    match file.metadata() {
+        Ok(metadata) if metadata.is_dir() => Err(ArgError {
+            exit_code: Error::FileOpening as i32,
+            message: format!("Error opening file {}: is a directory", path.display()),
+        }),
+        Ok(_) => Ok(Box::new(BufReader::new(file))),
+        Err(e) => Err(ArgError {
+            exit_code: Error::FileOpening as i32,
+            message: format!("Error opening file {}: {e}", path.display()),
+        }),
+    }
 }
 
 pub fn stdout_writer<T>(input: T)
@@ -63,19 +120,17 @@ where
     }
 }
 
-// Tests for the planned `Result`-returning `parse_args` interface:
+// Tests for the `Result`-returning `parse_args_from` interface:
 //
 // ```rust,ignore
-// pub fn parse_args<I, S>(args: I) -> Result<Vec<Box<dyn BufRead>>, ArgError>
+// pub fn parse_args_from<I, S>(args: I) -> Result<Vec<Box<dyn BufRead>>, ArgError>
 // where
 //     I: IntoIterator<Item = S>,
 //     S: AsRef<OsStr>,
 // ```
 //
 // `ArgError` carries the exit code to exit with and the message to print
-// to stderr (help is represented as an error with exit code 0). These
-// tests do not compile against the current `parse_args` yet; they are
-// written first and the implementation follows in a separate commit.
+// to stderr (help is represented as an error with exit code 0).
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -86,7 +141,7 @@ mod tests {
     use std::path::PathBuf;
 
     fn parse(args: &[&str]) -> Result<Vec<Box<dyn BufRead>>, ArgError> {
-        super::parse_args(args.iter().map(OsString::from))
+        super::parse_args_from(args.iter().map(OsString::from))
     }
 
     fn expect_err(result: Result<Vec<Box<dyn BufRead>>, ArgError>) -> ArgError {
@@ -173,7 +228,7 @@ mod tests {
             format!(
                 "Error opening file {}: {}",
                 missing.display(),
-                std::io::Error::from(std::io::ErrorKind::NotFound)
+                std::fs::File::open(&missing).unwrap_err()
             )
         );
     }
@@ -279,7 +334,7 @@ mod tests {
     fn test_non_utf8_argument() {
         use std::os::unix::ffi::OsStringExt;
         let arg = OsString::from_vec(vec![0xff]);
-        let err = expect_err(super::parse_args([OsString::from("toml2json"), arg]));
+        let err = expect_err(super::parse_args_from([OsString::from("toml2json"), arg]));
         assert_eq!(err.exit_code, Error::FileOpening as i32);
         assert!(
             err.message.starts_with("Error opening file "),

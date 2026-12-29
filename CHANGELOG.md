@@ -1,6 +1,12 @@
 Change Log of convert2json utilities
 ====================================
 
+Unreleased
+----------
+- report missing files, directories and unknown arguments with an error
+  message and a non-zero exit code instead of silently falling back to
+  standard input, and support `--` to end argument parsing
+
 Version 3.1.2 / 2026-12-26
 --------------------------
 - bump plist from 1.10.5 to 1.11.0
