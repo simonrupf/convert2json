@@ -60,6 +60,11 @@ where
                 args_done = true;
                 continue;
             }
+            // A bare - is ignored: stdin is used only when no
+            // files are given, as with no arguments at all.
+            if text == "-" {
+                continue;
+            }
             if text.len() > 1 && text.starts_with('-') {
                 return Err(ArgError {
                     exit_code: Error::ArgumentParsing as i32,
