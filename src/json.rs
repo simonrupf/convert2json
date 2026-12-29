@@ -32,9 +32,20 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    let mut file_readers: Vec<Box<dyn BufRead>> = vec![];
     let mut arguments = args.into_iter();
     let tool_path = arguments.next();
+    parse_args_inner(arguments, tool_path.as_ref())
+}
+
+fn parse_args_inner<I, S>(
+    arguments: I,
+    tool_path: Option<&S>,
+) -> Result<Vec<Box<dyn BufRead>>, ArgError>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
+    let mut file_readers: Vec<Box<dyn BufRead>> = vec![];
     let mut args_done = false;
     for arg in arguments {
         let arg = arg.as_ref();
@@ -43,7 +54,7 @@ where
             if HELP_ARGS.contains(&text) {
                 return Err(ArgError {
                     exit_code: 0,
-                    message: usage_message(tool_path.as_ref().map(AsRef::as_ref)),
+                    message: usage_message(tool_path.map(AsRef::as_ref)),
                 });
             }
             if text == "--" {
@@ -65,18 +76,29 @@ where
     Ok(file_readers)
 }
 
-/// Parses the command line arguments from the process environment.
-/// Thin, untestable wrapper around [`parse_args_from`]: any error is
-/// printed to standard error and the process exits with the error's
-/// exit code.
-pub fn parse_args() -> impl Iterator<Item = Box<dyn BufRead>> {
-    match parse_args_from(args_os()) {
+/// Parses already-filtered arguments, such as the leftovers of a
+/// pico-args parse, into input readers. Unlike [`parse_args_from`],
+/// the first argument is not a program name and is not skipped.
+/// Thin, untestable wrapper around the argument parsing in
+/// [`parse_args_from`]: any error is printed to standard error and
+/// the process exits with the error's exit code.
+pub fn readers_from<I, S>(args: I) -> impl Iterator<Item = Box<dyn BufRead>>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
+    match parse_args_inner(args, None) {
         Ok(readers) => readers.into_iter(),
         Err(err) => {
             eprintln!("{}", err.message);
             exit(err.exit_code);
         }
     }
+}
+
+/// Parses the command line arguments from the process environment.
+pub fn parse_args() -> impl Iterator<Item = Box<dyn BufRead>> {
+    readers_from(args_os())
 }
 
 fn usage_message(tool_path: Option<&OsStr>) -> String {

@@ -38,12 +38,15 @@ struct CsvParameters {
 pub struct CsvReader {
     read: ReaderBuilder,
     pub results: Vec<CsvMap>,
+    /// Arguments left over after parsing the CSV options, such as
+    /// the input files, for the caller to handle.
+    pub remaining: Vec<OsString>,
 }
 
 impl CsvReader {
     #[must_use]
     pub fn new(exit_on_help: bool) -> Self {
-        let arguments = match Self::args(exit_on_help) {
+        let (arguments, remaining) = match Self::args(Arguments::from_env(), exit_on_help) {
             Ok(a) => a,
             Err(e) => {
                 eprintln!("Error {e}");
@@ -68,6 +71,7 @@ impl CsvReader {
         Self {
             read,
             results: vec![],
+            remaining,
         }
     }
 
@@ -84,26 +88,29 @@ impl CsvReader {
         }
     }
 
-    fn args(exit_on_help: bool) -> Result<CsvParameters, picoError> {
-        let mut pargs = Arguments::from_env();
+    fn args(
+        mut pargs: Arguments,
+        exit_on_help: bool,
+    ) -> Result<(CsvParameters, Vec<OsString>), picoError> {
         let args = CsvParameters {
             delimiter: pargs.opt_value_from_fn(["-d", "--delimiter"], Self::arg_u8)?,
             quote: pargs.opt_value_from_fn(["-q", "--quote"], Self::arg_u8)?,
             escape: pargs.opt_value_from_fn(["-E", "--escape"], Self::arg_u8)?,
             no_trim: pargs.contains("--no-trim"),
         };
+        // The contains() calls below consume the help flags, so they
+        // must run before finish() drains the argument list.
+        let help_flag = pargs.contains(["-h", "--help"]) || pargs.contains("-?");
+        let remaining = pargs.finish();
         // pico-args doesn't support -help:
         // > short keys should be a single character or a repeated character
-        if pargs.contains(["-h", "--help"])
-            || pargs.contains("-?")
-            || pargs.finish().contains(&OsString::from("-help"))
-        {
+        if help_flag || remaining.contains(&OsString::from("-help")) {
             eprintln!("{HELP}");
             if exit_on_help {
                 exit(0);
             }
         }
-        Ok(args)
+        Ok((args, remaining))
     }
 
     fn arg_u8(s: &str) -> Result<u8, &'static str> {
@@ -139,32 +146,29 @@ mod tests {
 
     #[test]
     fn test_space_short_delimiter() {
-        let (params, _) = args_from(&["csv2json", "-d", ";", "file.csv"]).unwrap();
+        let (params, _) = args_from(&["-d", ";", "file.csv"]).unwrap();
         assert_eq!(params.delimiter, Some(b';'));
         assert_eq!(
-            remaining(&["csv2json", "-d", ";", "file.csv"]),
-            vec!["csv2json".to_owned(), "file.csv".to_owned()]
+            remaining(&["-d", ";", "file.csv"]),
+            vec!["file.csv".to_owned()]
         );
     }
 
     #[test]
     fn test_space_long_delimiter() {
-        let (params, _) = args_from(&["csv2json", "--delimiter", ";", "file.csv"]).unwrap();
+        let (params, _) = args_from(&["--delimiter", ";", "file.csv"]).unwrap();
         assert_eq!(params.delimiter, Some(b';'));
         assert_eq!(
-            remaining(&["csv2json", "--delimiter", ";", "file.csv"]),
-            vec!["csv2json".to_owned(), "file.csv".to_owned()]
+            remaining(&["--delimiter", ";", "file.csv"]),
+            vec!["file.csv".to_owned()]
         );
     }
 
     #[test]
     fn test_attached_short_delimiter() {
-        let (params, _) = args_from(&["csv2json", "-d;", "file.csv"]).unwrap();
+        let (params, _) = args_from(&["-d;", "file.csv"]).unwrap();
         assert_eq!(params.delimiter, Some(b';'));
-        assert_eq!(
-            remaining(&["csv2json", "-d;", "file.csv"]),
-            vec!["csv2json".to_owned(), "file.csv".to_owned()]
-        );
+        assert_eq!(remaining(&["-d;", "file.csv"]), vec!["file.csv".to_owned()]);
     }
 
     // pico-args is built without the `eq-separator` feature, so the
@@ -173,94 +177,79 @@ mod tests {
     // unknown argument, like for the other tools.
     #[test]
     fn test_long_equals_form_remains() {
-        let (params, _) = args_from(&["csv2json", "--delimiter=;", "file.csv"]).unwrap();
+        let (params, _) = args_from(&["--delimiter=;", "file.csv"]).unwrap();
         assert_eq!(params.delimiter, None);
         assert_eq!(
-            remaining(&["csv2json", "--delimiter=;", "file.csv"]),
-            vec![
-                "csv2json".to_owned(),
-                "--delimiter=;".to_owned(),
-                "file.csv".to_owned()
-            ]
+            remaining(&["--delimiter=;", "file.csv"]),
+            vec!["--delimiter=;".to_owned(), "file.csv".to_owned()]
         );
     }
 
     #[test]
     fn test_quote_and_escape() {
-        let (params, _) = args_from(&["csv2json", "-q", "\"", "-E", "\\", "file.csv"]).unwrap();
+        let (params, _) = args_from(&["-q", "\"", "-E", "\\", "file.csv"]).unwrap();
         assert_eq!(params.quote, Some(b'"'));
         assert_eq!(params.escape, Some(b'\\'));
         assert_eq!(
-            remaining(&["csv2json", "-q", "\"", "-E", "\\", "file.csv"]),
-            vec!["csv2json".to_owned(), "file.csv".to_owned()]
+            remaining(&["-q", "\"", "-E", "\\", "file.csv"]),
+            vec!["file.csv".to_owned()]
         );
     }
 
     #[test]
     fn test_no_trim() {
-        let (params, _) = args_from(&["csv2json", "--no-trim", "file.csv"]).unwrap();
+        let (params, _) = args_from(&["--no-trim", "file.csv"]).unwrap();
         assert!(params.no_trim);
         assert_eq!(
-            remaining(&["csv2json", "--no-trim", "file.csv"]),
-            vec!["csv2json".to_owned(), "file.csv".to_owned()]
+            remaining(&["--no-trim", "file.csv"]),
+            vec!["file.csv".to_owned()]
         );
     }
 
     #[test]
     fn test_files_preserved_in_order() {
-        let (params, _) = args_from(&["csv2json", "a.csv", "-d", ";", "b.csv"]).unwrap();
+        let (params, _) = args_from(&["a.csv", "-d", ";", "b.csv"]).unwrap();
         assert_eq!(params.delimiter, Some(b';'));
         assert_eq!(
-            remaining(&["csv2json", "a.csv", "-d", ";", "b.csv"]),
-            vec![
-                "csv2json".to_owned(),
-                "a.csv".to_owned(),
-                "b.csv".to_owned()
-            ]
+            remaining(&["a.csv", "-d", ";", "b.csv"]),
+            vec!["a.csv".to_owned(), "b.csv".to_owned()]
         );
     }
 
     #[test]
     fn test_unknown_option_remains() {
-        let (params, _) = args_from(&["csv2json", "--bogus", "file.csv"]).unwrap();
+        let (params, _) = args_from(&["--bogus", "file.csv"]).unwrap();
         assert_eq!(params.delimiter, None);
         assert_eq!(
-            remaining(&["csv2json", "--bogus", "file.csv"]),
-            vec![
-                "csv2json".to_owned(),
-                "--bogus".to_owned(),
-                "file.csv".to_owned()
-            ]
+            remaining(&["--bogus", "file.csv"]),
+            vec!["--bogus".to_owned(), "file.csv".to_owned()]
         );
     }
 
     #[test]
     fn test_missing_value() {
-        assert!(args_from(&["csv2json", "-d"]).is_err());
+        assert!(args_from(&["-d"]).is_err());
     }
 
     #[test]
     fn test_multi_character_delimiter() {
-        assert!(args_from(&["csv2json", "-d", ";;", "file.csv"]).is_err());
+        assert!(args_from(&["-d", ";;", "file.csv"]).is_err());
     }
 
     #[test]
     fn test_help_flags_do_not_error() {
         for flag in ["-h", "-?", "--help", "-help"] {
-            assert!(
-                args_from(&["csv2json", flag, "file.csv"]).is_ok(),
-                "flag {flag}"
-            );
+            assert!(args_from(&[flag, "file.csv"]).is_ok(), "flag {flag}");
         }
     }
 
     #[test]
     fn test_no_arguments() {
-        let (params, _) = args_from(&["csv2json"]).unwrap();
+        let (params, _) = args_from(&[]).unwrap();
         assert_eq!(params.delimiter, None);
         assert_eq!(params.quote, None);
         assert_eq!(params.escape, None);
         assert!(!params.no_trim);
-        assert_eq!(remaining(&["csv2json"]), vec!["csv2json".to_owned()]);
+        assert_eq!(remaining(&[]), Vec::<String>::new());
     }
 }
