@@ -65,12 +65,12 @@ impl Jq {
         if let Some(stdin) = self.child.stdin.as_mut() {
             if let Err(e) = &serde_json::to_writer(stdin, &input) {
                 eprintln!("Error serializing output: {e}");
-                self.wait();
+                let _ = self.wait();
                 exit(Error::OutputSerialization as i32);
             }
         } else {
             eprintln!("Error opening {}'s STDIN for writing", self.program);
-            self.wait();
+            let _ = self.wait();
             exit(if self.is_jq() {
                 Error::JqPiping
             } else {
@@ -79,14 +79,17 @@ impl Jq {
         }
     }
 
-    fn wait(&mut self) {
-        if let Err(e) = self.child.wait() {
-            eprintln!("Error waiting on {}: {e}", self.program);
-            exit(if self.is_jq() {
-                Error::JqWaiting
-            } else {
-                Error::JaqWaiting
-            } as i32);
+    fn wait(&mut self) -> Result<(), ArgError> {
+        match self.child.wait() {
+            Ok(status) => status_error(&self.program, status.code()),
+            Err(e) => Err(ArgError {
+                exit_code: if self.is_jq() {
+                    Error::JqWaiting
+                } else {
+                    Error::JaqWaiting
+                } as i32,
+                message: format!("Error waiting on {}: {e}", self.program),
+            }),
         }
     }
 
@@ -239,9 +242,36 @@ impl Default for Jq {
     }
 }
 
+/// Maps a child process exit code to an error, propagating the
+/// child's own exit code so that callers see the same status as
+/// when running jaq/jq directly (e.g. 1 for `-e` with a `false` or
+/// `null` result). A missing code means the process was terminated
+/// by a signal, which maps to [`Error::JqWaiting`] or
+/// [`Error::JaqWaiting`].
+fn status_error(program: &str, code: Option<i32>) -> Result<(), ArgError> {
+    match code {
+        Some(0) => Ok(()),
+        Some(code) => Err(ArgError {
+            exit_code: code,
+            message: format!("Error: {program} exited with status {code}"),
+        }),
+        None => Err(ArgError {
+            exit_code: if program == "jq" {
+                Error::JqWaiting
+            } else {
+                Error::JaqWaiting
+            } as i32,
+            message: format!("Error waiting on {program}: terminated by signal"),
+        }),
+    }
+}
+
 impl Drop for Jq {
     fn drop(&mut self) {
-        self.wait();
+        if let Err(err) = self.wait() {
+            eprintln!("{}", err.message);
+            exit(err.exit_code);
+        }
     }
 }
 
@@ -531,8 +561,8 @@ mod tests {
         assert!(!parsed.help_requested);
     }
 
-    // Tests for the planned `status_error` helper, which maps a
-    // child process exit code to an `ArgError` instead of ignoring
+    // Tests for the `status_error` helper, which maps a child
+    // process exit code to an `ArgError` instead of ignoring
     // non-zero statuses in `wait()`:
 
     // ```rust,ignore

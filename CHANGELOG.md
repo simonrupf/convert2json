@@ -8,6 +8,8 @@ Unreleased
   standard input, and support `--` to end argument parsing
 - reject truncated jaq/jq options (e.g. `--slurpfile` without its
   arguments) instead of forwarding them
+- propagate jaq/jq exit codes instead of exiting successfully when
+  the child process fails
 
 Version 3.1.2 / 2026-12-26
 --------------------------
