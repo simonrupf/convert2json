@@ -10,6 +10,7 @@ Unreleased
   arguments) instead of forwarding them
 - propagate jaq/jq exit codes instead of exiting successfully when
   the child process fails
+- forward --args/--jsonargs positionals to jaq/jq
 
 Version 3.1.2 / 2026-12-26
 --------------------------

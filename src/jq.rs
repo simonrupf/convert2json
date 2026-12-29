@@ -97,7 +97,9 @@ impl Jq {
     /// arguments to forward to jaq/jq, the converter input files
     /// and a help flag. Options with values are forwarded together
     /// with their values, so a value that happens to be an existing
-    /// file is never mistaken for a converter input.
+    /// file is never mistaken for a converter input. After
+    /// `--args`/`--jsonargs` all remaining arguments are forwarded
+    /// as positional values.
     ///
     /// # Errors
     ///
@@ -111,6 +113,7 @@ impl Jq {
         let mut arguments: Vec<OsString> = vec![];
         let mut files: Vec<OsString> = vec![];
         let mut args_done = false;
+        let mut args_mode = false;
         let mut help_requested = false;
         let mut skip = 0;
         let mut pending: Option<(&str, usize)> = None;
@@ -118,6 +121,12 @@ impl Jq {
             let arg = arg.as_ref();
             if skip > 0 {
                 skip -= 1;
+                arguments.push(arg.to_os_string());
+                continue;
+            }
+            // After --args/--jsonargs every remaining argument is a
+            // positional value for jq, never an option or a file.
+            if args_mode {
                 arguments.push(arg.to_os_string());
                 continue;
             }
@@ -130,6 +139,11 @@ impl Jq {
                 }
                 if text == "--" {
                     args_done = true;
+                    continue;
+                }
+                if text == "--args" || text == "--jsonargs" {
+                    args_mode = true;
+                    arguments.push(arg.to_os_string());
                     continue;
                 }
                 if let Some(&entry) = SKIP_ARGS.iter().find(|&&(name, _)| name == text) {
