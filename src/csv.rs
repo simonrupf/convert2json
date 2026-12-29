@@ -241,6 +241,20 @@ mod tests {
     }
 
     #[test]
+    fn test_multi_byte_delimiter() {
+        // A single multi-byte character is not a single byte, and
+        // the error must say so.
+        let err = match args_from(&["-d", "é", "file.csv"]) {
+            Ok(_) => panic!("expected an error"),
+            Err(err) => err,
+        };
+        assert!(
+            err.to_string().contains("single byte"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
     fn test_help_flags_do_not_error() {
         for flag in ["-h", "-?", "--help", "-help"] {
             assert!(args_from(&[flag, "file.csv"]).is_ok(), "flag {flag}");
