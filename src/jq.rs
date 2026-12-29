@@ -40,7 +40,6 @@ pub struct ParsedArgs {
 const SKIP_ARGS: &[(&str, usize)] = &[
     ("-f", 1),
     ("--from-file", 1),
-    ("--run-tests", 1),
     ("--slurpfile", 2),
     ("--rawfile", 2),
     ("--arg", 2),
@@ -116,7 +115,8 @@ impl Jq {
         let mut help_requested = false;
         let mut skip = 0;
         let mut pending: Option<(&str, usize)> = None;
-        for arg in args {
+        let mut arguments_iter = args.into_iter().peekable();
+        while let Some(arg) = arguments_iter.next() {
             let arg = arg.as_ref();
             if skip > 0 {
                 skip -= 1;
@@ -143,6 +143,15 @@ impl Jq {
                 if text == "--args" || text == "--jsonargs" {
                     args_mode = true;
                     arguments.push(arg.to_os_string());
+                    continue;
+                }
+                if text == "--run-tests" {
+                    // The filename is optional: only consume a
+                    // following argument if there is one.
+                    arguments.push(arg.to_os_string());
+                    if arguments_iter.peek().is_some() {
+                        skip = 1;
+                    }
                     continue;
                 }
                 if let Some(&entry) = SKIP_ARGS.iter().find(|&&(name, _)| name == text) {
