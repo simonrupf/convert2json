@@ -241,6 +241,23 @@ mod tests {
             false,
         )
         .unwrap()
+        .0
+    }
+
+    fn parse(arguments: &[&str]) -> Result<(y::Options, Vec<OsString>), picoError> {
+        parse_options(
+            Arguments::from_vec(arguments.iter().map(OsString::from).collect()),
+            false,
+        )
+    }
+
+    fn remaining(arguments: &[&str]) -> Vec<String> {
+        parse(arguments)
+            .unwrap()
+            .1
+            .into_iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect()
     }
 
     fn convert(input: &str, arguments: &[&str]) -> Result<Vec<j::Value>, y::Error> {
@@ -477,5 +494,88 @@ derived:
         );
         let arguments = vec!["--max-depth".into(), "deep".into()];
         assert!(parse_options(Arguments::from_vec(arguments), false).is_err());
+    }
+
+    #[test]
+    fn test_space_option_remaining() {
+        assert_eq!(
+            remaining(&["yaml2json", "--max-depth", "5", "file.yaml"]),
+            vec!["yaml2json".to_owned(), "file.yaml".to_owned()]
+        );
+    }
+
+    #[test]
+    fn test_no_limits_remaining() {
+        assert_eq!(
+            remaining(&["yaml2json", "--no-limits", "file.yaml"]),
+            vec!["yaml2json".to_owned(), "file.yaml".to_owned()]
+        );
+    }
+
+    #[test]
+    fn test_multiple_options_and_files_order() {
+        assert_eq!(
+            remaining(&[
+                "yaml2json",
+                "--no-limits",
+                "--max-nodes",
+                "10",
+                "a.yaml",
+                "b.yaml",
+            ]),
+            vec![
+                "yaml2json".to_owned(),
+                "a.yaml".to_owned(),
+                "b.yaml".to_owned()
+            ]
+        );
+    }
+
+    // pico-args is built without the `eq-separator` feature, so the
+    // `--max-depth=value` form is not consumed and stays in the
+    // remaining arguments for `parse_args_from` to reject as an
+    // unknown argument, like for the other tools.
+    #[test]
+    fn test_long_equals_form_remains() {
+        assert_eq!(
+            remaining(&["yaml2json", "--max-depth=5", "file.yaml"]),
+            vec![
+                "yaml2json".to_owned(),
+                "--max-depth=5".to_owned(),
+                "file.yaml".to_owned()
+            ]
+        );
+    }
+
+    #[test]
+    fn test_unknown_option_remains() {
+        assert_eq!(
+            remaining(&["yaml2json", "--bogus", "file.yaml"]),
+            vec![
+                "yaml2json".to_owned(),
+                "--bogus".to_owned(),
+                "file.yaml".to_owned()
+            ]
+        );
+    }
+
+    #[test]
+    fn test_missing_value() {
+        assert!(parse(&["yaml2json", "--max-depth"]).is_err());
+    }
+
+    #[test]
+    fn test_help_flags_do_not_error() {
+        for flag in ["-h", "-?", "--help", "-help"] {
+            assert!(
+                parse(&["yaml2json", flag, "file.yaml"]).is_ok(),
+                "flag {flag}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_no_arguments_remaining() {
+        assert_eq!(remaining(&["yaml2json"]), vec!["yaml2json".to_owned()]);
     }
 }

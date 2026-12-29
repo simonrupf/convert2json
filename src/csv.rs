@@ -116,3 +116,151 @@ impl CsvReader {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args_from(arguments: &[&str]) -> Result<(CsvParameters, Vec<OsString>), picoError> {
+        CsvReader::args(
+            Arguments::from_vec(arguments.iter().map(OsString::from).collect()),
+            false,
+        )
+    }
+
+    fn remaining(arguments: &[&str]) -> Vec<String> {
+        args_from(arguments)
+            .unwrap()
+            .1
+            .into_iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn test_space_short_delimiter() {
+        let (params, _) = args_from(&["csv2json", "-d", ";", "file.csv"]).unwrap();
+        assert_eq!(params.delimiter, Some(b';'));
+        assert_eq!(
+            remaining(&["csv2json", "-d", ";", "file.csv"]),
+            vec!["csv2json".to_owned(), "file.csv".to_owned()]
+        );
+    }
+
+    #[test]
+    fn test_space_long_delimiter() {
+        let (params, _) = args_from(&["csv2json", "--delimiter", ";", "file.csv"]).unwrap();
+        assert_eq!(params.delimiter, Some(b';'));
+        assert_eq!(
+            remaining(&["csv2json", "--delimiter", ";", "file.csv"]),
+            vec!["csv2json".to_owned(), "file.csv".to_owned()]
+        );
+    }
+
+    #[test]
+    fn test_attached_short_delimiter() {
+        let (params, _) = args_from(&["csv2json", "-d;", "file.csv"]).unwrap();
+        assert_eq!(params.delimiter, Some(b';'));
+        assert_eq!(
+            remaining(&["csv2json", "-d;", "file.csv"]),
+            vec!["csv2json".to_owned(), "file.csv".to_owned()]
+        );
+    }
+
+    // pico-args is built without the `eq-separator` feature, so the
+    // `--delimiter=value` form is not consumed and stays in the
+    // remaining arguments for `parse_args_from` to reject as an
+    // unknown argument, like for the other tools.
+    #[test]
+    fn test_long_equals_form_remains() {
+        let (params, _) = args_from(&["csv2json", "--delimiter=;", "file.csv"]).unwrap();
+        assert_eq!(params.delimiter, None);
+        assert_eq!(
+            remaining(&["csv2json", "--delimiter=;", "file.csv"]),
+            vec![
+                "csv2json".to_owned(),
+                "--delimiter=;".to_owned(),
+                "file.csv".to_owned()
+            ]
+        );
+    }
+
+    #[test]
+    fn test_quote_and_escape() {
+        let (params, _) = args_from(&["csv2json", "-q", "\"", "-E", "\\", "file.csv"]).unwrap();
+        assert_eq!(params.quote, Some(b'"'));
+        assert_eq!(params.escape, Some(b'\\'));
+        assert_eq!(
+            remaining(&["csv2json", "-q", "\"", "-E", "\\", "file.csv"]),
+            vec!["csv2json".to_owned(), "file.csv".to_owned()]
+        );
+    }
+
+    #[test]
+    fn test_no_trim() {
+        let (params, _) = args_from(&["csv2json", "--no-trim", "file.csv"]).unwrap();
+        assert!(params.no_trim);
+        assert_eq!(
+            remaining(&["csv2json", "--no-trim", "file.csv"]),
+            vec!["csv2json".to_owned(), "file.csv".to_owned()]
+        );
+    }
+
+    #[test]
+    fn test_files_preserved_in_order() {
+        let (params, _) = args_from(&["csv2json", "a.csv", "-d", ";", "b.csv"]).unwrap();
+        assert_eq!(params.delimiter, Some(b';'));
+        assert_eq!(
+            remaining(&["csv2json", "a.csv", "-d", ";", "b.csv"]),
+            vec![
+                "csv2json".to_owned(),
+                "a.csv".to_owned(),
+                "b.csv".to_owned()
+            ]
+        );
+    }
+
+    #[test]
+    fn test_unknown_option_remains() {
+        let (params, _) = args_from(&["csv2json", "--bogus", "file.csv"]).unwrap();
+        assert_eq!(params.delimiter, None);
+        assert_eq!(
+            remaining(&["csv2json", "--bogus", "file.csv"]),
+            vec![
+                "csv2json".to_owned(),
+                "--bogus".to_owned(),
+                "file.csv".to_owned()
+            ]
+        );
+    }
+
+    #[test]
+    fn test_missing_value() {
+        assert!(args_from(&["csv2json", "-d"]).is_err());
+    }
+
+    #[test]
+    fn test_multi_character_delimiter() {
+        assert!(args_from(&["csv2json", "-d", ";;", "file.csv"]).is_err());
+    }
+
+    #[test]
+    fn test_help_flags_do_not_error() {
+        for flag in ["-h", "-?", "--help", "-help"] {
+            assert!(
+                args_from(&["csv2json", flag, "file.csv"]).is_ok(),
+                "flag {flag}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_no_arguments() {
+        let (params, _) = args_from(&["csv2json"]).unwrap();
+        assert_eq!(params.delimiter, None);
+        assert_eq!(params.quote, None);
+        assert_eq!(params.escape, None);
+        assert!(!params.no_trim);
+        assert_eq!(remaining(&["csv2json"]), vec!["csv2json".to_owned()]);
+    }
+}
