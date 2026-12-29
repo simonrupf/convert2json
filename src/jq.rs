@@ -530,4 +530,84 @@ mod tests {
         assert_eq!(parsed.files, [] as [OsString; 0]);
         assert!(!parsed.help_requested);
     }
+
+    // Tests for the planned `status_error` helper, which maps a
+    // child process exit code to an `ArgError` instead of ignoring
+    // non-zero statuses in `wait()`:
+
+    // ```rust,ignore
+    // fn status_error(program: &str, code: Option<i32>) -> Result<(), ArgError>
+    // ```
+
+    // `ExitStatus` cannot be fabricated, so the helper takes the
+    // code only; these tests pass plain values, and the `#[cfg(unix)]`
+    // tests below feed it real statuses from `sh`.
+
+    #[test]
+    fn test_status_zero_is_ok() {
+        assert!(super::status_error("jaq", Some(0)).is_ok());
+        assert!(super::status_error("jq", Some(0)).is_ok());
+    }
+
+    #[test]
+    fn test_status_propagates_child_code() {
+        for program in ["jaq", "jq"] {
+            for code in [1, 2, 3, 5] {
+                let err = super::status_error(program, Some(code)).unwrap_err();
+                assert_eq!(err.exit_code, code, "program {program}, code {code}");
+                assert_eq!(
+                    err.message,
+                    format!("Error: {program} exited with status {code}")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_status_without_code_maps_to_waiting() {
+        let err = super::status_error("jq", None).unwrap_err();
+        assert_eq!(err.exit_code, Error::JqWaiting as i32);
+        assert_eq!(err.message, "Error waiting on jq: terminated by signal");
+
+        let err = super::status_error("jaq", None).unwrap_err();
+        assert_eq!(err.exit_code, Error::JaqWaiting as i32);
+        assert_eq!(err.message, "Error waiting on jaq: terminated by signal");
+    }
+
+    #[cfg(unix)]
+    fn exit_status_of(code: i32) -> std::process::ExitStatus {
+        Command::new("sh")
+            .arg("-c")
+            .arg(format!("exit {code}"))
+            .status()
+            .unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_real_exit_status_zero() {
+        assert!(super::status_error("jaq", exit_status_of(0).code()).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_real_exit_status_propagates() {
+        for code in [1, 2, 3, 5] {
+            let err = super::status_error("jq", exit_status_of(code).code()).unwrap_err();
+            assert_eq!(err.exit_code, code);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_real_exit_status_signal() {
+        let status = Command::new("sh")
+            .arg("-c")
+            .arg("kill -TERM $$")
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), None);
+        let err = super::status_error("jaq", status.code()).unwrap_err();
+        assert_eq!(err.exit_code, Error::JaqWaiting as i32);
+    }
 }
