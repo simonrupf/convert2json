@@ -261,6 +261,35 @@ fn csv2json_delimiter_stdin() {
 
 #[cfg(feature = "csv2json")]
 #[test]
+fn csv2json_rejects_duplicate_headers() {
+    for csv in [
+        &b"id,status,status\nA-42,pending,approved\n"[..],
+        &b"id,status, status\nA-42,pending,approved\n"[..],
+    ] {
+        let output = run(env!("CARGO_BIN_EXE_csv2json"), &[], Some(csv));
+        assert_exit(&output, 1);
+        assert!(output.stdout.is_empty());
+        assert!(stderr(&output).contains("duplicate CSV column header \"status\""));
+    }
+}
+
+#[cfg(feature = "csv2json")]
+#[test]
+fn csv2json_no_trim_keeps_distinct_headers() {
+    let output = run(
+        env!("CARGO_BIN_EXE_csv2json"),
+        &["--no-trim"],
+        Some(b"id,status, status\nA-42,pending,approved\n"),
+    );
+    assert_exit(&output, 0);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+        serde_json::json!([{"id": "A-42", "status": "pending", " status": "approved"}]),
+    );
+}
+
+#[cfg(feature = "csv2json")]
+#[test]
 fn csv2json_missing_file() {
     let dir = TempDir::new("csv-missing");
     let missing = dir.path().join("missing.csv");

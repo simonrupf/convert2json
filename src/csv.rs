@@ -4,7 +4,7 @@ extern crate csv;
 use super::{Error, exit};
 use csv::{ReaderBuilder, Trim};
 use pico_args::{Arguments, Error as picoError};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::io::Read;
 
@@ -76,16 +76,25 @@ impl CsvReader {
     }
 
     pub fn append<R: Read>(&mut self, reader: R) {
-        for row in self.read.from_reader(reader).deserialize() {
-            let record: CsvMap = match row {
-                Ok(values) => values,
-                Err(e) => {
-                    eprintln!("Error parsing input: {e}");
-                    exit(Error::InputParsing as i32);
-                }
-            };
-            self.results.push(record);
+        let mut reader = self.read.from_reader(reader);
+        let headers = Self::parse_or_exit(reader.headers());
+        let mut seen = HashSet::with_capacity(headers.len());
+        for header in headers {
+            if !seen.insert(header) {
+                eprintln!("Error parsing input: duplicate CSV column header {header:?}");
+                exit(Error::InputParsing as i32);
+            }
         }
+        for row in reader.deserialize() {
+            self.results.push(Self::parse_or_exit(row));
+        }
+    }
+
+    fn parse_or_exit<T>(result: csv::Result<T>) -> T {
+        result.unwrap_or_else(|e| {
+            eprintln!("Error parsing input: {e}");
+            exit(Error::InputParsing as i32);
+        })
     }
 
     fn args(
