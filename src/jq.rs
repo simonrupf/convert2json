@@ -9,9 +9,9 @@
     feature = "xq",
     feature = "yq"
 ))]
-use super::{Error, HELP_ARGS, exit, stdin_reader};
+use super::{ArgError, Error, HELP_ARGS, exit, stdin_reader};
 use serde::Serialize;
-use std::env::args;
+use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{BufRead, BufReader, ErrorKind::NotFound};
 use std::path::Path;
@@ -20,9 +20,38 @@ use std::process::{Child, Command, Stdio};
 pub struct Jq {
     child: Child,
     program: String,
-    files: Vec<String>,
+    files: Vec<OsString>,
     help_requested: bool,
 }
+
+/// The result of parsing the arguments for a jq wrapper: the
+/// arguments to forward to jaq/jq, the files to read with the
+/// converter, and whether a help flag was given.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParsedArgs {
+    pub arguments: Vec<OsString>,
+    pub files: Vec<OsString>,
+    pub help_requested: bool,
+}
+
+/// jaq/jq options that take following values, which are forwarded
+/// together with the option and never mistaken for files. Converter
+/// options are not listed: `cq`/`yq` strip them with pico-args
+/// before calling `parse_args_from`.
+const SKIP_ARGS: &[(&str, usize)] = &[
+    ("-f", 1),
+    ("--from-file", 1),
+    ("--run-tests", 1),
+    ("--slurpfile", 2),
+    ("--rawfile", 2),
+    ("--arg", 2),
+    ("--argjson", 2),
+    ("-L", 1),
+    ("--library-path", 1),
+    ("--indent", 1),
+    ("--from", 1),
+    ("--to", 1),
+];
 
 impl Jq {
     fn is_jq(&mut self) -> bool {
@@ -61,66 +90,72 @@ impl Jq {
         }
     }
 
-    fn parse_args() -> (Vec<String>, Vec<String>, bool) {
-        #[derive(PartialEq)]
-        enum ArgType {
-            Converter,
-            Jq,
-        }
-        let mut arguments: Vec<String> = vec![];
-        let mut files: Vec<String> = vec![];
+    /// Parses the arguments after the program name into the
+    /// arguments to forward to jaq/jq, the converter input files
+    /// and a help flag. Options with values are forwarded together
+    /// with their values, so a value that happens to be an existing
+    /// file is never mistaken for a converter input.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`ArgError`] with [`Error::ArgumentParsing`] when
+    /// an option expecting values is given fewer than required.
+    fn parse_args_from<I, S>(args: I) -> Result<ParsedArgs, ArgError>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<OsStr>,
+    {
+        let mut arguments: Vec<OsString> = vec![];
+        let mut files: Vec<OsString> = vec![];
         let mut args_done = false;
         let mut help_requested = false;
-        let mut skip: u8 = 0;
-        let skip_args = [
-            ("--no-trim", 0, ArgType::Converter),
-            ("-d", 1, ArgType::Converter),
-            ("--delimiter", 1, ArgType::Converter),
-            ("-q", 1, ArgType::Converter),
-            ("--quote", 1, ArgType::Converter),
-            ("-E", 1, ArgType::Converter),
-            ("--escape", 1, ArgType::Converter),
-            ("--max-depth", 1, ArgType::Converter),
-            ("--max-nodes", 1, ArgType::Converter),
-            ("--max-events", 1, ArgType::Converter),
-            ("--max-scalar-bytes", 1, ArgType::Converter),
-            ("--no-limits", 0, ArgType::Converter),
-            ("-f", 1, ArgType::Jq),
-            ("--from-file", 1, ArgType::Jq),
-            ("--run-tests", 1, ArgType::Jq),
-            ("--slurpfile", 2, ArgType::Jq),
-            ("--rawfile", 2, ArgType::Jq),
-        ];
-        let mut skip_and_push = false;
-        for arg in args().skip(1) {
+        let mut skip = 0;
+        let mut pending: Option<(&str, usize)> = None;
+        for arg in args {
+            let arg = arg.as_ref();
             if skip > 0 {
                 skip -= 1;
-                if !skip_and_push {
-                    continue;
-                }
-            } else if let Some((_, args_to_skip, arg_type)) =
-                skip_args.iter().find(|&item| item.0 == arg.as_str())
-            {
-                skip = *args_to_skip;
-                skip_and_push = *arg_type == ArgType::Jq;
-                if !skip_and_push {
-                    continue;
-                }
-            } else if args_done || Path::new(&arg).is_file() {
-                files.push(arg);
+                arguments.push(arg.to_os_string());
                 continue;
-            } else if arg == "--" {
-                args_done = true;
-                continue;
-            } else if HELP_ARGS.contains(&arg.as_str()) {
-                help_requested = true;
             }
-            arguments.push(arg);
-            if skip_and_push && skip == 0 {
-                skip_and_push = false;
+            let text = if args_done { None } else { arg.to_str() };
+            if let Some(text) = text {
+                if HELP_ARGS.contains(&text) {
+                    help_requested = true;
+                    arguments.push(arg.to_os_string());
+                    continue;
+                }
+                if text == "--" {
+                    args_done = true;
+                    continue;
+                }
+                if let Some(&entry) = SKIP_ARGS.iter().find(|&&(name, _)| name == text) {
+                    pending = Some((entry.0, entry.1));
+                    skip = entry.1;
+                    arguments.push(arg.to_os_string());
+                    continue;
+                }
+            }
+            if args_done || Path::new(arg).is_file() {
+                files.push(arg.to_os_string());
+            } else {
+                arguments.push(arg.to_os_string());
             }
         }
-        (arguments, files, help_requested)
+        if let Some((name, required)) = pending.filter(|_| skip > 0) {
+            return Err(ArgError {
+                exit_code: Error::ArgumentParsing as i32,
+                message: format!(
+                    "Error: option {name} requires {required} argument{}",
+                    if required == 1 { "" } else { "s" }
+                ),
+            });
+        }
+        Ok(ParsedArgs {
+            arguments,
+            files,
+            help_requested,
+        })
     }
 
     pub fn readers(&self) -> impl Iterator<Item = Box<dyn BufRead>> + use<> {
@@ -135,7 +170,7 @@ impl Jq {
                 let file = match File::open(file_name) {
                     Ok(file) => file,
                     Err(e) => {
-                        eprintln!("Error opening file {file_name}: {e}");
+                        eprintln!("Error opening file {}: {e}", Path::new(file_name).display());
                         exit(Error::FileOpening as i32);
                     }
                 };
@@ -146,12 +181,25 @@ impl Jq {
     }
 }
 
-impl Default for Jq {
-    fn default() -> Self {
-        let (arguments, files, help_requested) = Self::parse_args();
+impl Jq {
+    /// Spawns jaq (falling back to jq) with the given arguments
+    /// after the program name. Any parse error is printed and the
+    /// process exits with the error's exit code.
+    pub fn from_args<I, S>(args: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<OsStr>,
+    {
+        let parsed = match Self::parse_args_from(args) {
+            Ok(parsed) => parsed,
+            Err(err) => {
+                eprintln!("{}", err.message);
+                exit(err.exit_code);
+            }
+        };
         let mut program = "jaq".to_string();
         let child = match Command::new(&program)
-            .args(&arguments)
+            .args(&parsed.arguments)
             .stdin(Stdio::piped())
             .spawn()
         {
@@ -160,7 +208,7 @@ impl Default for Jq {
                 if NotFound == e.kind() {
                     program = "jq".to_string();
                     match Command::new(&program)
-                        .args(&arguments)
+                        .args(&parsed.arguments)
                         .stdin(Stdio::piped())
                         .spawn()
                     {
@@ -179,9 +227,15 @@ impl Default for Jq {
         Self {
             child,
             program,
-            files,
-            help_requested,
+            files: parsed.files,
+            help_requested: parsed.help_requested,
         }
+    }
+}
+
+impl Default for Jq {
+    fn default() -> Self {
+        Self::from_args(std::env::args_os().skip(1))
     }
 }
 
@@ -214,7 +268,7 @@ mod tests {
     use std::path::PathBuf;
 
     fn parse(arguments: &[&str]) -> Result<ParsedArgs, ArgError> {
-        super::parse_args_from(arguments.iter().map(OsString::from))
+        Jq::parse_args_from(arguments.iter().map(OsString::from))
     }
 
     fn expect_ok(arguments: &[&str]) -> ParsedArgs {
@@ -251,10 +305,6 @@ mod tests {
             let path = self.0.join(name);
             fs::write(&path, contents).unwrap();
             path
-        }
-
-        fn path(&self) -> &std::path::Path {
-            &self.0
         }
     }
 
@@ -293,7 +343,7 @@ mod tests {
     fn test_filter_only() {
         let parsed = expect_ok(&[".i"]);
         assert_eq!(strings(parsed.arguments), vec![".i".to_owned()]);
-        assert!(parsed.files.is_empty());
+        assert_eq!(parsed.files, [] as [OsString; 0]);
         assert!(!parsed.help_requested);
     }
 
@@ -307,14 +357,14 @@ mod tests {
             strings(parsed.arguments),
             vec![".i".to_owned(), "missing".to_owned()]
         );
-        assert!(parsed.files.is_empty());
+        assert_eq!(parsed.files, [] as [OsString; 0]);
     }
 
     #[test]
     fn test_missing_file_alone_is_forwarded() {
         let parsed = expect_ok(&["missing"]);
         assert_eq!(strings(parsed.arguments), vec!["missing".to_owned()]);
-        assert!(parsed.files.is_empty());
+        assert_eq!(parsed.files, [] as [OsString; 0]);
     }
 
     #[test]
@@ -323,7 +373,7 @@ mod tests {
             let parsed = expect_ok(&[flag]);
             assert!(parsed.help_requested, "flag {flag}");
             assert_eq!(strings(parsed.arguments), vec![flag.to_owned()]);
-            assert!(parsed.files.is_empty());
+            assert_eq!(parsed.files, [] as [OsString; 0]);
         }
     }
 
@@ -334,7 +384,7 @@ mod tests {
             strings(parsed.arguments),
             vec!["-n".to_owned(), "-c".to_owned(), ".i".to_owned()]
         );
-        assert!(parsed.files.is_empty());
+        assert_eq!(parsed.files, [] as [OsString; 0]);
     }
 
     #[test]
@@ -344,7 +394,7 @@ mod tests {
             strings(parsed.arguments),
             vec!["--indent".to_owned(), "2".to_owned(), ".i".to_owned()]
         );
-        assert!(parsed.files.is_empty());
+        assert_eq!(parsed.files, [] as [OsString; 0]);
     }
 
     #[test]
@@ -361,7 +411,7 @@ mod tests {
                 ".i".to_owned()
             ]
         );
-        assert!(parsed.files.is_empty());
+        assert_eq!(parsed.files, [] as [OsString; 0]);
     }
 
     #[test]
@@ -375,7 +425,7 @@ mod tests {
                 ".i".to_owned()
             ]
         );
-        assert!(parsed.files.is_empty());
+        assert_eq!(parsed.files, [] as [OsString; 0]);
     }
 
     #[test]
@@ -408,7 +458,7 @@ mod tests {
                 ".i".to_owned()
             ]
         );
-        assert!(parsed.files.is_empty());
+        assert_eq!(parsed.files, [] as [OsString; 0]);
     }
 
     #[test]
@@ -453,7 +503,7 @@ mod tests {
             strings(parsed.arguments),
             vec!["--max-depth".to_owned(), "5".to_owned(), ".i".to_owned()]
         );
-        assert!(parsed.files.is_empty());
+        assert_eq!(parsed.files, [] as [OsString; 0]);
     }
 
     #[test]
@@ -475,9 +525,9 @@ mod tests {
     fn test_non_utf8_argument_is_forwarded() {
         use std::os::unix::ffi::OsStringExt;
         let arg = OsString::from_vec(vec![0xff]);
-        let parsed = super::parse_args_from([arg.clone()]).unwrap();
+        let parsed = Jq::parse_args_from([arg.clone()]).unwrap();
         assert_eq!(parsed.arguments, vec![arg]);
-        assert!(parsed.files.is_empty());
+        assert_eq!(parsed.files, [] as [OsString; 0]);
         assert!(!parsed.help_requested);
     }
 }

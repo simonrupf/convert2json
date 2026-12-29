@@ -4,9 +4,8 @@ use convert2json::yaml::{document_iterator, options};
 use std::cell::RefCell;
 
 fn main() {
-    // The remaining arguments are handled by Jq::parse_args below.
-    let (options, _) = options(false);
-    let jq_ref = RefCell::new(Jq::default());
+    let (options, remaining) = options(false);
+    let jq_ref = RefCell::new(Jq::from_args(remaining));
     let mut jq = jq_ref.borrow_mut();
     document_iterator(jq.readers(), &options, |doc| jq.write(doc));
 }

@@ -68,9 +68,13 @@ fn parse_options(
             .unwrap_or(defaults.max_total_scalar_bytes),
     };
     let no_limits = pargs.contains("--no-limits");
-    // The contains() calls below consume the help flags, so they
-    // must run before finish() drains the argument list.
-    let help_flag = pargs.contains(["-h", "--help"]) || pargs.contains("-?");
+    // Check for help flags on a clone: contains() consumes the
+    // flags, and callers such as yq need them in the remaining
+    // arguments to forward to jq.
+    let help_flag = {
+        let mut check = pargs.clone();
+        check.contains(["-h", "--help"]) || check.contains("-?")
+    };
     let remaining = pargs.finish();
     // pico-args doesn't support -help:
     // > short keys should be a single character or a repeated character

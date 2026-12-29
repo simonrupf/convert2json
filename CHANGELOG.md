@@ -6,6 +6,8 @@ Unreleased
 - report missing files, directories and unknown arguments with an error
   message and a non-zero exit code instead of silently falling back to
   standard input, and support `--` to end argument parsing
+- reject truncated jaq/jq options (e.g. `--slurpfile` without its
+  arguments) instead of forwarding them
 
 Version 3.1.2 / 2026-12-26
 --------------------------
