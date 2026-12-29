@@ -111,6 +111,28 @@ fn toml2json_stdin() {
 
 #[cfg(feature = "toml2json")]
 #[test]
+fn toml2json_dash_reads_stdin() {
+    let output = run(env!("CARGO_BIN_EXE_toml2json"), &["-"], Some(b"i=1\n"));
+    assert_exit(&output, 0);
+    assert_eq!(stdout(&output), r#"{"i":1}"#);
+}
+
+#[cfg(feature = "toml2json")]
+#[test]
+fn toml2json_dash_with_file_ignores_stdin() {
+    let dir = TempDir::new("toml-dash-with-file");
+    let file = dir.write("one.toml", "i=2\n");
+    let output = run(
+        env!("CARGO_BIN_EXE_toml2json"),
+        &["-", file.to_str().unwrap()],
+        Some(b"i=1\n"),
+    );
+    assert_exit(&output, 0);
+    assert_eq!(stdout(&output), r#"{"i":2}"#);
+}
+
+#[cfg(feature = "toml2json")]
+#[test]
 fn toml2json_missing_file() {
     let dir = TempDir::new("toml-missing");
     let missing = dir.path().join("missing.toml");

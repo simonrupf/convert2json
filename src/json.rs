@@ -337,6 +337,33 @@ mod tests {
         );
     }
 
+    #[test]
+    fn test_dash_before_file_is_ignored() {
+        let dir = TempDir::new("dash-before-file");
+        let file = dir.write("one.toml", "i=1\n");
+        let readers = parse(&["toml2json", "-", file.to_str().unwrap()]).unwrap();
+        assert_eq!(read_all(readers), vec!["i=1\n".to_owned()]);
+    }
+
+    #[test]
+    fn test_dash_after_file_is_ignored() {
+        let dir = TempDir::new("dash-after-file");
+        let file = dir.write("one.toml", "i=1\n");
+        let readers = parse(&["toml2json", file.to_str().unwrap(), "-"]).unwrap();
+        assert_eq!(read_all(readers), vec!["i=1\n".to_owned()]);
+    }
+
+    #[test]
+    fn test_double_dash_treats_dash_as_file() {
+        let err = expect_err(parse(&["toml2json", "--", "-"]));
+        assert_eq!(err.exit_code, Error::FileOpening as i32);
+        assert!(
+            err.message.starts_with("Error opening file -: "),
+            "unexpected message: {}",
+            err.message
+        );
+    }
+
     #[cfg(unix)]
     #[test]
     fn test_non_utf8_argument() {
