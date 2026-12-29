@@ -119,7 +119,7 @@ impl CsvReader {
 
     fn arg_u8(s: &str) -> Result<u8, &'static str> {
         if s.len() != 1 {
-            return Err("argument requires a single character");
+            return Err("argument requires a single byte");
         }
         match s.chars().next() {
             Some(c) => Ok(c as u8),
@@ -244,9 +244,8 @@ mod tests {
     fn test_multi_byte_delimiter() {
         // A single multi-byte character is not a single byte, and
         // the error must say so.
-        let err = match args_from(&["-d", "é", "file.csv"]) {
-            Ok(_) => panic!("expected an error"),
-            Err(err) => err,
+        let Err(err) = args_from(&["-d", "é", "file.csv"]) else {
+            panic!("expected an error");
         };
         assert!(
             err.to_string().contains("single byte"),
