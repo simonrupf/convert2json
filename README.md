@@ -32,9 +32,9 @@ CLI utilities to convert BSON, CBOR, CSV, INI, MessagePack, Plist, RSV, TOML, XM
 $ printenv | iq --compact-output '.USER as $user | with_entries(select(.value | contains($user))) | keys'
 ["HOME","LOGNAME","OLDPWD","PWD","USER","USERNAME"]
 
-# csv2json & cq recognize 4 additional arguments
+# csv2json & cq recognize 5 additional arguments
 $ csv2json --help
-Usage: csv2json [-d <delimiter>] [-q <quote>] [-E <escape>] [--no-trim] [files...]
+Usage: csv2json [-d <delimiter>] [-q <quote>] [-E <escape>] [--no-trim] [--preserve-duplicates] [files...]
 
 Reads CSV from files or standard input and converts this to JSON, emitted on standard output. Any errors are reported to standard error and result in a non-zero exit code.
 
@@ -48,6 +48,9 @@ Options:
                     doubling them.
   --no-trim         do not trim headers & fields. By default, both get trimmed
                     of starting or trailing whitespace characters.
+  --preserve-duplicates
+                    collect values from columns with the same header into an
+                    array in column order. By default, the last value wins.
   -h, --help        display usage information
 
 # yaml2json & yq recognize 5 additional arguments, to adjust resource limits

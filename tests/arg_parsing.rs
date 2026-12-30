@@ -261,6 +261,70 @@ fn csv2json_delimiter_stdin() {
 
 #[cfg(feature = "csv2json")]
 #[test]
+fn csv2json_last_duplicate_wins_by_default() {
+    let output = run(
+        env!("CARGO_BIN_EXE_csv2json"),
+        &[],
+        Some(b"id,status,status\nA-42,pending,approved\n"),
+    );
+    assert_exit(&output, 0);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+        serde_json::json!([{"id": "A-42", "status": "approved"}]),
+    );
+}
+
+#[cfg(feature = "csv2json")]
+#[test]
+fn csv2json_preserves_duplicates_in_column_order() {
+    let output = run(
+        env!("CARGO_BIN_EXE_csv2json"),
+        &["--preserve-duplicates"],
+        Some(b"x,id, x,x\n1,A,true,3.5\n,B,two,two\n"),
+    );
+    assert_exit(&output, 0);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+        serde_json::json!([
+            {"x": [1, true, 3.5], "id": "A"},
+            {"x": ["", "two", "two"], "id": "B"}
+        ]),
+    );
+}
+
+#[cfg(feature = "cq")]
+#[test]
+fn cq_preserves_duplicates_before_filtering() {
+    if jq_program().is_none() {
+        eprintln!("skipping: neither jaq nor jq available");
+        return;
+    }
+    let output = run(
+        env!("CARGO_BIN_EXE_cq"),
+        &["--preserve-duplicates", ".[0].status[1]"],
+        Some(b"id,status,status\nA-42,pending,approved\n"),
+    );
+    assert_exit(&output, 0);
+    assert_eq!(stdout(&output).trim(), r#""approved""#);
+}
+
+#[cfg(feature = "csv2json")]
+#[test]
+fn csv2json_no_trim_keeps_distinct_headers() {
+    let output = run(
+        env!("CARGO_BIN_EXE_csv2json"),
+        &["--preserve-duplicates", "--no-trim"],
+        Some(b"id,status, status\nA-42,pending,approved\n"),
+    );
+    assert_exit(&output, 0);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+        serde_json::json!([{"id": "A-42", "status": "pending", " status": "approved"}]),
+    );
+}
+
+#[cfg(feature = "csv2json")]
+#[test]
 fn csv2json_missing_file() {
     let dir = TempDir::new("csv-missing");
     let missing = dir.path().join("missing.csv");

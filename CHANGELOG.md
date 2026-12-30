@@ -3,6 +3,8 @@ Change Log of convert2json utilities
 
 Unreleased
 ----------
+- add `--preserve-duplicates` to csv2json and cq to collect values from
+  repeated CSV headers into arrays in column order
 - improve error reporting for invalid arguments: report missing files,
   directories and unknown arguments with an error message and a
   non-zero exit code instead of silently falling back to standard
