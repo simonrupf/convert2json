@@ -4,12 +4,15 @@ extern crate csv;
 use super::{Error, exit};
 use csv::{ReaderBuilder, Trim};
 use pico_args::{Arguments, Error as picoError};
-use std::collections::{HashMap, HashSet};
+use serde::de::{Deserialize, Deserializer, MapAccess, Visitor};
+use serde_json::Value;
+use std::collections::{HashMap, hash_map::Entry};
 use std::ffi::OsString;
+use std::fmt;
 use std::io::Read;
 
 const HELP: &str = "\
-Usage: csv2json [-d <delimiter>] [-q <quote>] [-E <escape>] [--no-trim] [files...]
+Usage: csv2json [-d <delimiter>] [-q <quote>] [-E <escape>] [--no-trim] [--preserve-duplicates] [files...]
 
 Reads CSV from files or standard input and converts this to JSON, emitted on standard output. Any errors are reported to standard error and result in a non-zero exit code.
 
@@ -23,20 +26,59 @@ Options:
                     doubling them.
   --no-trim         do not trim headers & fields. By default, both get trimmed
                     of starting or trailing whitespace characters.
+  --preserve-duplicates
+                    collect values from columns with the same header into an
+                    array in column order. By default, the last value wins.
   -h, --help        display usage information
 ";
 
-pub type CsvMap = HashMap<String, serde_json::Value>;
+pub type CsvMap = HashMap<String, Value>;
+
+struct PreservedRow(CsvMap);
+
+impl<'de> Deserialize<'de> for PreservedRow {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_map(RowVisitor).map(Self)
+    }
+}
+
+struct RowVisitor;
+
+impl<'de> Visitor<'de> for RowVisitor {
+    type Value = CsvMap;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a CSV row with headers")
+    }
+
+    fn visit_map<M: MapAccess<'de>>(self, mut row: M) -> Result<CsvMap, M::Error> {
+        let mut record = CsvMap::new();
+        while let Some((header, value)) = row.next_entry()? {
+            match record.entry(header) {
+                Entry::Vacant(entry) => {
+                    entry.insert(value);
+                }
+                Entry::Occupied(mut entry) => match entry.get_mut() {
+                    Value::Array(values) => values.push(value),
+                    first => *first = Value::Array(vec![first.take(), value]),
+                },
+            }
+        }
+        Ok(record)
+    }
+}
 
 struct CsvParameters {
     delimiter: Option<u8>,
     quote: Option<u8>,
     escape: Option<u8>,
     no_trim: bool,
+    preserve_duplicates: bool,
 }
 
 pub struct CsvReader {
     read: ReaderBuilder,
+    preserve_duplicates: bool,
     pub results: Vec<CsvMap>,
     /// Arguments left over after parsing the CSV options, such as
     /// the input files, for the caller to handle.
@@ -70,6 +112,7 @@ impl CsvReader {
         }
         Self {
             read,
+            preserve_duplicates: arguments.preserve_duplicates,
             results: vec![],
             remaining,
         }
@@ -77,16 +120,14 @@ impl CsvReader {
 
     pub fn append<R: Read>(&mut self, reader: R) {
         let mut reader = self.read.from_reader(reader);
-        let headers = Self::parse_or_exit(reader.headers());
-        let mut seen = HashSet::with_capacity(headers.len());
-        for header in headers {
-            if !seen.insert(header) {
-                eprintln!("Error parsing input: duplicate CSV column header {header:?}");
-                exit(Error::InputParsing as i32);
+        if self.preserve_duplicates {
+            for row in reader.deserialize::<PreservedRow>() {
+                self.results.push(Self::parse_or_exit(row).0);
             }
-        }
-        for row in reader.deserialize() {
-            self.results.push(Self::parse_or_exit(row));
+        } else {
+            for row in reader.deserialize() {
+                self.results.push(Self::parse_or_exit(row));
+            }
         }
     }
 
@@ -106,6 +147,7 @@ impl CsvReader {
             quote: pargs.opt_value_from_fn(["-q", "--quote"], Self::arg_u8)?,
             escape: pargs.opt_value_from_fn(["-E", "--escape"], Self::arg_u8)?,
             no_trim: pargs.contains("--no-trim"),
+            preserve_duplicates: pargs.contains("--preserve-duplicates"),
         };
         // Check for help flags on a clone: contains() consumes the
         // flags, and callers such as cq need them in the remaining
