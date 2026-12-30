@@ -34,15 +34,21 @@ Options:
 
 pub type CsvMap = HashMap<String, Value>;
 
-struct PreservedRow(CsvMap);
+struct Row<const PRESERVE_DUPLICATES: bool>(CsvMap);
 
-impl<'de> Deserialize<'de> for PreservedRow {
+impl<'de, const PRESERVE_DUPLICATES: bool> Deserialize<'de> for Row<PRESERVE_DUPLICATES> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        deserializer.deserialize_map(RowVisitor).map(Self)
+        deserializer
+            .deserialize_map(RowVisitor {
+                preserve_duplicates: PRESERVE_DUPLICATES,
+            })
+            .map(Self)
     }
 }
 
-struct RowVisitor;
+struct RowVisitor {
+    preserve_duplicates: bool,
+}
 
 impl<'de> Visitor<'de> for RowVisitor {
     type Value = CsvMap;
@@ -54,14 +60,19 @@ impl<'de> Visitor<'de> for RowVisitor {
     fn visit_map<M: MapAccess<'de>>(self, mut row: M) -> Result<CsvMap, M::Error> {
         let mut record = CsvMap::new();
         while let Some((header, value)) = row.next_entry()? {
-            match record.entry(header) {
-                Entry::Vacant(entry) => {
-                    entry.insert(value);
+            if self.preserve_duplicates {
+                match record.entry(header) {
+                    Entry::Vacant(entry) => {
+                        entry.insert(value);
+                    }
+                    Entry::Occupied(mut entry) => match entry.get_mut() {
+                        Value::Array(values) => values.push(value),
+                        first => *first = Value::Array(vec![first.take(), value]),
+                    },
                 }
-                Entry::Occupied(mut entry) => match entry.get_mut() {
-                    Value::Array(values) => values.push(value),
-                    first => *first = Value::Array(vec![first.take(), value]),
-                },
+            } else {
+                // Last value wins for a repeated header.
+                record.insert(header, value);
             }
         }
         Ok(record)
@@ -119,16 +130,20 @@ impl CsvReader {
     }
 
     pub fn append<R: Read>(&mut self, reader: R) {
-        let mut reader = self.read.from_reader(reader);
         if self.preserve_duplicates {
-            for row in reader.deserialize::<PreservedRow>() {
-                self.results.push(Self::parse_or_exit(row).0);
-            }
+            self.append_rows::<true>(reader);
         } else {
-            for row in reader.deserialize() {
-                self.results.push(Self::parse_or_exit(row));
-            }
+            self.append_rows::<false>(reader);
         }
+    }
+
+    fn append_rows<const PRESERVE_DUPLICATES: bool>(&mut self, reader: impl Read) {
+        self.results.extend(
+            self.read
+                .from_reader(reader)
+                .deserialize::<Row<PRESERVE_DUPLICATES>>()
+                .map(|row| Self::parse_or_exit(row).0),
+        );
     }
 
     fn parse_or_exit<T>(result: csv::Result<T>) -> T {
