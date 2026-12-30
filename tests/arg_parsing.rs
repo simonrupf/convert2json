@@ -366,7 +366,7 @@ fn csv2json_infers_value_types() {
         ),
         serde_json::json!([{
             "i": -1,
-            "u": 18446744073709551615_u64,
+            "u": 18_446_744_073_709_551_615_u64,
             "f": 1.5,
             "b": true,
             "s": "hello",
