@@ -61,9 +61,12 @@ impl Jq {
         T: Sized + Serialize,
     {
         if let Some(stdin) = self.child.stdin.as_mut() {
-            if let Err(e) = &serde_json::to_writer(stdin, &input) {
+            if let Err(e) = serde_json::to_writer(stdin, &input) {
+                if let Err(err) = self.wait() {
+                    eprintln!("{}", err.message);
+                    exit(err.exit_code);
+                }
                 eprintln!("Error serializing output: {e}");
-                let _ = self.wait();
                 exit(Error::OutputSerialization as i32);
             }
         } else {
