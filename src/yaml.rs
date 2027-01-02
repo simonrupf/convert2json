@@ -8,6 +8,10 @@ use std::ffi::OsString;
 use std::fmt;
 use std::io::BufRead;
 
+/// Default node cap, kept at the value documented since 3.0.0 even though
+/// serde-saphyr 3.2.0 raised its upstream default to 1,000,000.
+const MAX_NODES: usize = 250_000;
+
 /// Parses the YAML related command line arguments into parser options.
 ///
 /// Prints the usage information to standard error, if requested, and exits
@@ -59,7 +63,7 @@ fn parse_options(
             .unwrap_or(defaults.max_depth),
         max_nodes: pargs
             .opt_value_from_str("--max-nodes")?
-            .unwrap_or(defaults.max_nodes),
+            .unwrap_or(MAX_NODES),
         max_events: pargs
             .opt_value_from_str("--max-events")?
             .unwrap_or(defaults.max_events),
@@ -87,6 +91,10 @@ fn parse_options(
     Ok((
         y::options! {
             budget: if no_limits { None } else { budget },
+            // documents are streamed, so structural limits reset per document
+            budget_scope: y::budget::EnforcingPolicy::PerDocument,
+            // empty and null documents are skipped, as documented since 3.0.0
+            skip_null_documents: true,
             // only true & false are booleans, not yes, no, on, off, etc. (Norway problem)
             strict_booleans: true,
             // keep !!binary values base64 encoded, as they may not be valid UTF-8
@@ -118,7 +126,7 @@ Options:
   -h, --help          display usage information
 ",
         defaults.max_depth,
-        defaults.max_nodes,
+        MAX_NODES,
         defaults.max_events,
         defaults.max_total_scalar_bytes,
     );
@@ -505,6 +513,159 @@ derived:
         );
         let arguments = vec!["--max-depth".into(), "deep".into()];
         assert!(parse_options(Arguments::from_vec(arguments), false).is_err());
+    }
+
+    #[test]
+    fn test_default_options_pin_streaming_behaviour() {
+        // serde-saphyr 3.2.0 raised the upstream max_nodes default to
+        // 1,000,000; the CLI keeps the 250,000 cap documented since 3.0.0.
+        // skip_null_documents and the per-document budget scope are also
+        // pinned explicitly instead of relying on upstream defaults.
+        let options = options_from(&[]);
+        let budget = options.budget.unwrap();
+        assert_eq!(budget.max_nodes, 250_000);
+        assert_eq!(budget.max_depth, 64);
+        assert_eq!(budget.max_events, 1_000_000);
+        assert_eq!(budget.max_total_scalar_bytes, 67_108_864);
+        assert!(options.skip_null_documents);
+        assert_eq!(
+            options.budget_scope,
+            y::budget::EnforcingPolicy::PerDocument
+        );
+    }
+
+    #[test]
+    fn test_default_max_nodes_enforced() {
+        // 250,000 scalars in one sequence are 250,001 nodes.
+        let input = format!(
+            "[{}]",
+            (0..250_000)
+                .map(|i| i.to_string())
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        let error = convert(&input, &[]).unwrap_err();
+        assert!(error.budget_breach().is_some(), "{error}");
+        let result = convert(&input, &["--max-nodes", "1000000"]).unwrap();
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].as_array().unwrap().len(), 250_000);
+    }
+
+    #[test]
+    fn test_budget_resets_per_document() {
+        // Each document is below the cap, but together they exceed it, so
+        // they only pass if the budget resets for every document.
+        let document = format!(
+            "[{}]",
+            (0..100_000)
+                .map(|i| i.to_string())
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        let input = format!("{document}\n---\n{document}\n---\n{document}\n");
+        let result = convert(&input, &[]).unwrap();
+        assert_eq!(result.len(), 3);
+        assert!(
+            result
+                .iter()
+                .all(|value| value.as_array().unwrap().len() == 100_000)
+        );
+    }
+
+    #[test]
+    fn test_budget_error_messages_report_count_and_limit() {
+        let nested = "[[[1, 2, 3]]]";
+        let error = convert(nested, &["--max-nodes", "5"]).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("YAML node count 6 exceeds Budget::max_nodes (5)"),
+            "{error}"
+        );
+        let error = convert(nested, &["--max-events", "5"]).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("YAML event count 6 exceeds Budget::max_events (5)"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn test_empty_and_comment_only_inputs_produce_no_output() {
+        // Unlike single-document APIs, the reader iterator used here
+        // yields nothing for empty or comment-only input.
+        for input in [
+            "",
+            "# only a comment\n",
+            "---\n",
+            "---\n---\n",
+            "~\n",
+            "null\n",
+        ] {
+            assert_eq!(
+                convert(input, &[]).unwrap(),
+                Vec::<j::Value>::new(),
+                "{input:?}"
+            );
+        }
+        assert_eq!(
+            convert("---\n---\nfoo: bar\n", &[]).unwrap(),
+            vec![json!({"foo": "bar"})]
+        );
+    }
+
+    #[test]
+    fn test_quoted_scalars_stay_strings() {
+        // coerce_quoted_scalars only affects directly typed fields; this
+        // generic deserialize_any conversion keeps quoted and block
+        // scalars as strings.
+        let input = "port: \"8080\"\nenabled: \"true\"\npi: '3.14'\nblock: |\n  8080\n";
+        assert_eq!(
+            convert(input, &[]).unwrap(),
+            vec![json!({
+                "port": "8080",
+                "enabled": "true",
+                "pi": "3.14",
+                "block": "8080\n",
+            })]
+        );
+    }
+
+    #[test]
+    fn test_error_line_with_crlf_and_lone_cr() {
+        for input in ["a: 1\r\nb: [unclosed\r\n", "a: 1\rb: [unclosed\r"] {
+            let error = convert(input, &[]).unwrap_err();
+            assert!(
+                error.to_string().contains("line 2, column 4"),
+                "{input:?}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_anchored_tagged_values() {
+        assert_eq!(
+            convert("x: &a !V 42\ny: *a\n", &[]).unwrap(),
+            vec![json!({"x": {"V": 42}, "y": {"V": 42}})]
+        );
+        assert_eq!(
+            convert("x: &a {V: &b 42}\n", &[]).unwrap(),
+            vec![json!({"x": {"V": 42}})]
+        );
+    }
+
+    #[test]
+    fn test_iterator_resumes_after_alias_error() {
+        // The iterator itself recovers at the next document boundary.
+        // document_iterator deliberately exits on the first error instead,
+        // so a recovered fragment is never emitted.
+        let input = "*nope\n---\nfoo: bar\n";
+        let mut bytes = input.as_bytes();
+        let mut documents = y::read_with_options::<_, Node>(&mut bytes, options_from(&[]));
+        assert!(documents.next().unwrap().is_err());
+        let Node(value) = documents.next().unwrap().unwrap();
+        assert_eq!(value, json!({"foo": "bar"}));
     }
 
     #[test]

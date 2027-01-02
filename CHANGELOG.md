@@ -1,8 +1,8 @@
 Change Log of convert2json utilities
 ====================================
 
-Unreleased
-----------
+Version 3.2.0 / 2027-01-02
+--------------------------
 - add `--preserve-duplicates` to csv2json and cq to collect values from
   repeated CSV headers into arrays in column order
 - improve error reporting for invalid arguments: report missing files,
@@ -15,6 +15,15 @@ Unreleased
 - propagate jaq/jq exit codes instead of exiting successfully when
   the child process fails
 - forward --args/--jsonargs positionals to jaq/jq
+- bump plist from 1.11.0 to 1.11.1
+- bump serde-saphyr from 3.1.0 to 3.2.0
+- keep the `--max-nodes` default at 250000, despite serde-saphyr 3.2.0
+  raising its upstream default to 1000000; raise it with `--max-nodes`
+  for large documents. Budget errors now also report the observed count
+  and the configured limit
+- pin empty/null document skipping and per-document budget scope
+  explicitly, so streaming behaviour no longer relies on serde-saphyr
+  defaults
 
 Version 3.1.2 / 2026-12-26
 --------------------------
